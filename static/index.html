@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI-Healthcare — Biometric Telemetry</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #07090d;
+      --surface: #0f131a;
+      --surface-2: #151b24;
+      --border: rgba(255, 255, 255, 0.07);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f3f6fb;
+      --muted: #8b95a7;
+      --dim: #556074;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --cyan: #06b6d4;
+      --blue: #3b82f6;
+      --purple: #a855f7;
+      --gray: #64748b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background:
+        radial-gradient(900px 420px at 15% -10%, rgba(6, 182, 212, 0.08), transparent 60%),
+        radial-gradient(700px 380px at 85% -10%, rgba(16, 185, 129, 0.07), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 28px 32px 48px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      max-width: 1320px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.22), rgba(16, 185, 129, 0.22));
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      display: grid;
+      place-items: center;
+      font-family: 'Space Grotesk', sans-serif;
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--cyan);
+      letter-spacing: -0.02em;
+    }
+
+    .brand h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .live-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    select, button, input {
+      font-family: inherit;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 0.85rem;
+      transition: all 0.16s ease;
+    }
+
+    select:hover, button:hover {
+      border-color: rgba(255, 255, 255, 0.26);
+      background: var(--surface-2);
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #06b6d4, #0ea5e9);
+      color: #041017;
+      border: none;
+    }
+
+    button.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+
+    @media (max-width: 1024px) {
+      .hero-grid, .metrics-grid, .charts-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-kicker {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .pill-Green { color: var(--green); border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); }
+    .pill-Yellow { color: var(--yellow); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); }
+    .pill-Red { color: var(--red); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.12); }
+    .pill-CollectingBaseline { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.3); background: rgba(148, 163, 184, 0.12); }
+
+    .hero-body {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .gauge-wrap {
+      position: relative;
+      width: 148px;
+      height: 148px;
+      flex-shrink: 0;
+    }
+
+    .gauge-wrap svg {
+      width: 148px;
+      height: 148px;
+      transform: rotate(-90deg);
+    }
+
+    .gauge-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.07);
+      stroke-width: 10;
+    }
+
+    .gauge-fg {
+      fill: none;
+      stroke-width: 10;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.6s ease;
+    }
+
+    .gauge-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .gauge-num {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.85rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+    }
+
+    .gauge-sub {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .hero-details {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .hero-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .reason-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .reason-list li {
+      font-size: 0.84rem;
+      color: var(--muted);
+      line-height: 1.4;
+      padding-left: 14px;
+      position: relative;
+    }
+
+    .reason-list li::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 7px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--dim);
+    }
+
+    .mini-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .mini-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .mini-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .mini-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.98rem;
+      font-weight: 600;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .big-num {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 2.3rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .big-unit {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+
+    .progress-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+      margin: 14px 0 10px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+    }
+
+    .tier-strip {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      margin-top: 12px;
+    }
+
+    .tier-seg {
+      font-size: 0.66rem;
+      text-align: center;
+      padding: 5px 4px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--dim);
+      border: 1px solid transparent;
+    }
+
+    .tier-seg.active {
+      background: rgba(6, 182, 212, 0.14);
+      color: var(--cyan);
+      border-color: rgba(6, 182, 212, 0.35);
+      font-weight: 600;
+    }
+
+    .zone-bar {
+      display: flex;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.05);
+      margin-bottom: 14px;
+      gap: 2px;
+    }
+
+    .zone-row {
+      display: grid;
+      grid-template-columns: 64px 1fr 58px;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      margin-bottom: 7px;
+    }
+
+    .zone-name {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+    }
+
+    .zone-mini-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+    }
+
+    .zone-mini-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    .zone-min {
+      font-family: 'JetBrains Mono', monospace;
+      text-align: right;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-box {
+      height: 230px;
+      position: relative;
+    }
+
+    dialog {
+      margin: auto;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 24px;
+      width: 440px;
+      max-width: 92vw;
+      overflow-x: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    dialog input, dialog select {
+      width: 100%;
+      min-width: 0;
+    }
+
+    dialog::backdrop {
+      background: rgba(4, 6, 10, 0.72);
+      backdrop-filter: blur(4px);
+    }
+
+    dialog h3 {
+      font-family: 'Space Grotesk', sans-serif;
+      margin-bottom: 16px;
+      font-size: 1.15rem;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .form-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-row label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 64px 24px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">AIH</div>
+        <div>
+          <h1>AI-Healthcare Dashboard</h1>
+          <div class="live-meta">
+            <span class="dot"></span>
+            <span id="statusMsg">Biometric Telemetry • Rule-Based Engine (Phase 1)</span>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <select id="dateSelect" aria-label="Select date"></select>
+        <button id="xiaomiBtn">Connect Xiaomi</button>
+        <button class="primary" id="syncBtn">Sync 30d</button>
+        <button id="profileBtn">Profile</button>
+      </div>
+    </header>
+
+    <main id="appRoot"></main>
+
+    <section class="charts-grid" id="chartsSection">
+      <div class="card">
+        <div class="card-kicker">
+          <span>14-Day Steps Trend</span>
+          <span class="pill" id="goalPill">Goal: 8,000</span>
+        </div>
+        <div class="chart-box"><canvas id="stepsChart"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-kicker">
+          <span>14-Day Strain &amp; Resting HR</span>
+          <span class="pill">Banister TRIMP</span>
+        </div>
+        <div class="chart-box"><canvas id="strainChart"></canvas></div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="xiaomiDialog">
+    <h3>Connect Xiaomi Account</h3>
+    <div id="xiaomiAuthNote" style="font-size:0.8rem;color:var(--muted);margin-bottom:14px;">
+      Password is used once to obtain a session token and is never stored on disk.
+    </div>
+    <form id="xiaomiForm">
+      <div class="form-grid">
+        <div class="form-row" style="grid-column: span 2;">
+          <label>Xiaomi ID / Email / Phone</label>
+          <input type="text" id="xUser" placeholder="6906165983" required />
+        </div>
+        <div class="form-row" style="grid-column: span 2;">
+          <label>Password</label>
+          <input type="password" id="xPass" required />
+        </div>
+        <div class="form-row">
+          <label>Region</label>
+          <select id="xRegion">
+            <option value="sg">Singapore / VN (sg)</option>
+            <option value="us">United States (us)</option>
+            <option value="cn">China (cn)</option>
+            <option value="de">Europe (de)</option>
+            <option value="ru">Russia (ru)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Captcha (if asked)</label>
+          <input type="text" id="xCaptcha" placeholder="Optional" />
+        </div>
+      </div>
+      <div id="twoFaBox" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+        <div id="twoFaHint" style="font-size:0.8rem;color:var(--cyan);margin-bottom:8px;"></div>
+        <div class="controls">
+          <input type="text" id="x2faCode" placeholder="Enter 6-digit code" style="flex:1;" />
+          <button type="button" class="primary" id="verify2faBtn">Verify Code</button>
+        </div>
+      </div>
+      <div id="xiaomiErr" style="font-size:0.8rem;color:var(--red);margin-top:10px;"></div>
+      <div class="controls" style="justify-content: flex-end; margin-top: 18px;">
+        <button type="button" id="closeXiaomi">Cancel</button>
+        <button type="submit" class="primary" id="xiaomiSubmit">Sign In</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="profileDialog">
+    <h3>Personal Biometric Profile</h3>
+    <form id="profileForm">
+      <div class="form-grid">
+        <div class="form-row"><label>Age</label><input type="number" id="pAge" required /></div>
+        <div class="form-row">
+          <label>Sex</label>
+          <select id="pSex"><option value="male">Male</option><option value="female">Female</option></select>
+        </div>
+        <div class="form-row"><label>Height (cm)</label><input type="number" step="0.1" id="pHeight" required /></div>
+        <div class="form-row"><label>Weight (kg)</label><input type="number" step="0.1" id="pWeight" required /></div>
+        <div class="form-row"><label>BMR (kcal)</label><input type="number" step="1" id="pBmr" required /></div>
+        <div class="form-row"><label>Step Goal</label><input type="number" id="pGoal" required /></div>
+      </div>
+      <div class="controls" style="justify-content: flex-end; margin-top: 20px;">
+        <button type="button" id="closeProfile">Cancel</button>
+        <button type="submit" class="primary">Save &amp; Recompute</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    let stepsChart, strainChart, currentProfile;
+    const CIRCUMFERENCE = 2 * Math.PI * 58;
+
+    const READINESS_META = {
+      Green: { label: 'Ready to Push', color: '#10b981', pct: 88 },
+      Yellow: { label: 'Moderate Load', color: '#f59e0b', pct: 58 },
+      Red: { label: 'Prioritize Recovery', color: '#ef4444', pct: 26 },
+      CollectingBaseline: { label: 'Collecting Baseline', color: '#64748b', pct: 18 },
+    };
+
+    const TIER_LIST = [
+      { key: 'Sedentary', label: '<5k' },
+      { key: 'LowActive', label: '5k–7.5k' },
+      { key: 'SomewhatActive', label: '7.5k–10k' },
+      { key: 'Active', label: '10k–12.5k' },
+      { key: 'HighlyActive', label: '12.5k+' },
+    ];
+
+    function ringSvg(pct, color, mainText, subText) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      const offset = CIRCUMFERENCE * (1 - clamped / 100);
+      return `
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 140 140">
+            <circle class="gauge-bg" cx="70" cy="70" r="58"></circle>
+            <circle class="gauge-fg" cx="70" cy="70" r="58"
+              stroke="${color}"
+              stroke-dasharray="${CIRCUMFERENCE.toFixed(1)}"
+              stroke-dashoffset="${offset.toFixed(1)}"></circle>
+          </svg>
+          <div class="gauge-center">
+            <div class="gauge-num" style="color:${color}">${mainText}</div>
+            <div class="gauge-sub">${subText}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadDashboard(date = '') {
+      const url = date ? `/api/dashboard?date=${encodeURIComponent(date)}` : '/api/dashboard';
+      const res = await fetch(url);
+      const data = await res.json();
+      currentProfile = data.profile;
+
+      document.getElementById('profileBtn').textContent =
+        `${data.profile.age}y • ${data.profile.weight_kg}kg`;
+      document.getElementById('goalPill').textContent =
+        `Goal: ${data.profile.daily_step_goal.toLocaleString()}`;
+
+      const select = document.getElementById('dateSelect');
+      select.innerHTML = data.available_dates.length
+        ? data.available_dates.map(d => `<option value="${d}">${d}</option>`).join('')
+        : '<option value="">No dates</option>';
+      if (data.selected) select.value = data.selected.date;
+
+      renderMain(data.selected, data.profile);
+      renderCharts(data.trend);
+    }
+
+    function renderMain(s, p) {
+      const root = document.getElementById('appRoot');
+      if (!s) {
+        root.innerHTML = `
+          <div class="card empty-state" style="margin-bottom:18px;">
+            <h2 style="font-family:'Space Grotesk',sans-serif;color:var(--text);margin-bottom:8px;">No Telemetry Data Yet</h2>
+            <p>Click <b>Sync HCGateway</b> above to pull your Mi Fitness / Health Connect records.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const rMeta = READINESS_META[s.readiness_status] || READINESS_META.CollectingBaseline;
+      const strainColor = s.strain_score >= 80 ? '#ef4444' : s.strain_score >= 60 ? '#f59e0b' : s.strain_score >= 30 ? '#06b6d4' : '#10b981';
+
+      const reasonsHtml = s.readiness_reasons.map(r => `<li>${r}</li>`).join('');
+      const tierHtml = TIER_LIST.map(t =>
+        `<div class="tier-seg ${s.step_tier === t.key ? 'active' : ''}">${t.label}</div>`
+      ).join('');
+
+      const zones = [
+        { name: 'Z0 <50%', val: s.hr_zones.z0_below_50, color: '#475569' },
+        { name: 'Z1 50-60', val: s.hr_zones.z1_50_60, color: '#38bdf8' },
+        { name: 'Z2 60-70', val: s.hr_zones.z2_60_70, color: '#10b981' },
+        { name: 'Z3 70-80', val: s.hr_zones.z3_70_80, color: '#f59e0b' },
+        { name: 'Z4 80-90', val: s.hr_zones.z4_80_90, color: '#f97316' },
+        { name: 'Z5 90%+', val: s.hr_zones.z5_90_plus, color: '#ef4444' },
+      ];
+      const totalZoneMin = Math.max(0.01, zones.reduce((acc, z) => acc + z.val, 0));
+      const zoneBarHtml = zones
+        .filter(z => z.val > 0)
+        .map(z => `<div style="width:${(z.val / totalZoneMin * 100).toFixed(2)}%;background:${z.color}"></div>`)
+        .join('');
+      const zoneRowsHtml = zones.map(z => `
+        <div class="zone-row">
+          <span class="zone-name">${z.name}</span>
+          <div class="zone-mini-track">
+            <div class="zone-mini-fill" style="width:${Math.min(100, z.val / totalZoneMin * 100).toFixed(1)}%;background:${z.color}"></div>
+          </div>
+          <span class="zone-min">${z.val.toFixed(1)}m</span>
+        </div>
+      `).join('');
+
+      root.innerHTML = `
+        <section class="hero-grid">
+          <div class="card">
+            <div class="card-kicker">
+              <span>Readiness &amp; Recovery</span>
+              <span class="pill pill-${s.readiness_status}">Confidence: ${s.confidence_level}</span>
+            </div>
+            <div class="hero-body">
+              ${ringSvg(rMeta.pct, rMeta.color, s.readiness_status === 'CollectingBaseline' ? (s.baseline_days_count + '/7') : (rMeta.pct + '%'), s.baseline_days_count + 'd baseline')}
+              <div class="hero-details">
+                <div class="hero-title" style="color:${rMeta.color}">${rMeta.label}</div>
+                <ul class="reason-list">${reasonsHtml}</ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-kicker">
+              <span>Daily Strain</span>
+              <span class="pill">${s.strain_method}</span>
+            </div>
+            <div class="hero-body">
+              ${ringSvg(s.strain_score, strainColor, s.strain_score.toFixed(1), s.strain_level)}
+              <div class="hero-details">
+                <div class="hero-title">${s.strain_level} Load</div>
+                <div class="mini-stats">
+                  <div class="mini-box">
+                    <div class="mini-label">Active</div>
+                    <div class="mini-val">${s.active_kcal.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">kcal</span></div>
+                  </div>
+                  <div class="mini-box">
+                    <div class="mini-label">Workout</div>
+                    <div class="mini-val">${s.exercise_minutes.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">min</span></div>
+                  </div>
+                  <div class="mini-box">
+                    <div class="mini-label">HR Cover</div>
+                    <div class="mini-val">${s.hr_covered_minutes.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">min</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="metrics-grid">
+          <div class="card">
+            <div class="card-kicker">
+              <span>Daily Steps</span>
+              <span class="pill">${s.is_partial_day ? 'In Progress' : s.step_tier}</span>
+            </div>
+            <div class="big-num">${s.total_steps.toLocaleString()}<span class="big-unit">steps</span></div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width:${Math.min(100, s.step_goal_pct).toFixed(1)}%"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--muted);">
+              <span>${s.step_goal_pct.toFixed(1)}% of ${p.daily_step_goal.toLocaleString()} goal</span>
+              <span>Tudor-Locke</span>
+            </div>
+            <div class="tier-strip">${tierHtml}</div>
+          </div>
+
+          <div class="card">
+            <div class="card-kicker">
+              <span>Heart Rate Telemetry</span>
+              <span class="pill">Tanaka Max ${s.hr_max_estimated.toFixed(1)}</span>
+            </div>
+            <div class="big-num">${s.hr_avg ? s.hr_avg.toFixed(1) : '--'}<span class="big-unit">bpm avg</span></div>
+            <div class="mini-stats" style="margin-top:18px;">
+              <div class="mini-box">
+                <div class="mini-label">Resting</div>
+                <div class="mini-val" style="color:var(--green)">${s.hr_resting ? s.hr_resting.toFixed(1) : '--'}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Min</div>
+                <div class="mini-val">${s.hr_min ?? '--'}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Max</div>
+                <div class="mini-val" style="color:var(--red)">${s.hr_max ?? '--'}</div>
+              </div>
+            </div>
+            <div style="font-size:0.74rem;color:var(--muted);margin-top:12px;">
+              RHR Source: <span style="font-family:'JetBrains Mono',monospace;color:var(--text)">${s.hr_resting_source}</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-kicker">
+              <span>HR Intensity Zones</span>
+              <span class="pill">${s.hr_zones.method}</span>
+            </div>
+            <div class="zone-bar">${zoneBarHtml}</div>
+            ${zoneRowsHtml}
+          </div>
+        </section>
+
+        <section class="metrics-grid">
+          <div class="card">
+            <div class="card-kicker">
+              <span>Sleep Architecture</span>
+              <span class="pill">${s.sleep_minutes > 0 ? (s.sleep_minutes / 60).toFixed(1) + 'h' : 'No Data'}</span>
+            </div>
+            <div class="big-num">${s.sleep_minutes > 0 ? (s.sleep_minutes / 60).toFixed(1) : '--'}<span class="big-unit">hours</span></div>
+            <div class="mini-stats" style="margin-top:14px;">
+              <div class="mini-box"><div class="mini-label">Deep</div><div class="mini-val" style="color:var(--blue)">${s.sleep_deep_minutes.toFixed(0)}m</div></div>
+              <div class="mini-box"><div class="mini-label">Light</div><div class="mini-val" style="color:var(--cyan)">${s.sleep_light_minutes.toFixed(0)}m</div></div>
+              <div class="mini-box"><div class="mini-label">REM</div><div class="mini-val" style="color:var(--purple)">${s.sleep_rem_minutes.toFixed(0)}m</div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-kicker">
+              <span>Blood Oxygen (SpO2)</span>
+              <span class="pill">Mi Fitness</span>
+            </div>
+            <div class="big-num">${s.spo2_avg ? s.spo2_avg.toFixed(1) : '--'}<span class="big-unit">% avg</span></div>
+            <div style="font-size:0.82rem;color:var(--muted);margin-top:12px;">
+              Min SpO2: <b style="color:var(--text)">${s.spo2_min ? s.spo2_min.toFixed(0) + '%' : '--'}</b>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-kicker">
+              <span>Stress Index</span>
+              <span class="pill">0–100</span>
+            </div>
+            <div class="big-num">${s.stress_avg ? s.stress_avg.toFixed(0) : '--'}<span class="big-unit">avg</span></div>
+            <div style="font-size:0.82rem;color:var(--muted);margin-top:12px;">
+              Status: <b style="color:var(--text)">${!s.stress_avg ? '--' : s.stress_avg < 30 ? 'Relaxed' : s.stress_avg < 60 ? 'Normal' : 'Elevated'}</b>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderCharts(trend) {
+      const labels = trend.map(t => t.date);
+      const commonScales = {
+        x: { grid: { display: false }, ticks: { color: '#8b95a7', font: { family: 'JetBrains Mono', size: 11 } } },
+        y: {
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          ticks: {
+            color: '#8b95a7',
+            font: { family: 'JetBrains Mono', size: 11 },
+            callback: v => (v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'k' : v),
+          },
+        },
+      };
+
+      if (stepsChart) stepsChart.destroy();
+      stepsChart = new Chart(document.getElementById('stepsChart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Steps',
+            data: trend.map(t => t.total_steps),
+            backgroundColor: 'rgba(6, 182, 212, 0.78)',
+            borderRadius: 6,
+            maxBarThickness: 36,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: commonScales,
+        },
+      });
+
+      if (strainChart) strainChart.destroy();
+      strainChart = new Chart(document.getElementById('strainChart'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Strain (0-100)',
+              data: trend.map(t => t.strain_score),
+              borderColor: '#06b6d4',
+              backgroundColor: 'rgba(6, 182, 212, 0.14)',
+              fill: true,
+              tension: 0.35,
+              pointRadius: 4,
+            },
+            {
+              label: 'Resting HR (bpm)',
+              data: trend.map(t => t.hr_resting),
+              borderColor: '#10b981',
+              tension: 0.35,
+              pointRadius: 4,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: commonScales,
+        },
+      });
+    }
+
+    async function refreshXiaomiStatus() {
+      const res = await fetch('/api/xiaomi/status');
+      const st = await res.json();
+      const btn = document.getElementById('xiaomiBtn');
+      btn.textContent = st.connected ? `Xiaomi: ${st.user_id} (${st.region})` : 'Connect Xiaomi';
+    }
+
+    const xDialog = document.getElementById('xiaomiDialog');
+    document.getElementById('xiaomiBtn').addEventListener('click', () => {
+      document.getElementById('xiaomiErr').textContent = '';
+      xDialog.showModal();
+    });
+    document.getElementById('closeXiaomi').addEventListener('click', () => xDialog.close());
+    document.getElementById('xiaomiForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const errEl = document.getElementById('xiaomiErr');
+      const btn = document.getElementById('xiaomiSubmit');
+      errEl.textContent = '';
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/xiaomi/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('xUser').value.trim(),
+            password: document.getElementById('xPass').value,
+            region: document.getElementById('xRegion').value,
+            captcha_code: document.getElementById('xCaptcha').value.trim() || null,
+          }),
+        });
+        const body = await res.json();
+        if (res.status === 202 && body.two_factor_required) {
+          document.getElementById('twoFaBox').style.display = 'block';
+          document.getElementById('twoFaHint').textContent =
+            `Verification code sent via ${body.method}${body.hint ? ' (' + body.hint + ')' : ''}. Enter the 6-digit code below:`;
+        } else if (res.ok) {
+          document.getElementById('xPass').value = '';
+          document.getElementById('twoFaBox').style.display = 'none';
+          xDialog.close();
+          await refreshXiaomiStatus();
+          document.getElementById('statusMsg').textContent = `Connected Xiaomi (${body.user_id}). Click Sync 30d.`;
+        } else if (body.error === 'captcha_required') {
+          errEl.innerHTML = `Captcha required: <a href="${body.captcha_url}" target="_blank" style="color:var(--cyan)">Open Captcha</a>`;
+        } else {
+          errEl.textContent = body.error || 'Login failed';
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('verify2faBtn').addEventListener('click', async () => {
+      const errEl = document.getElementById('xiaomiErr');
+      const code = document.getElementById('x2faCode').value.trim();
+      if (!code) return;
+      errEl.textContent = '';
+      const res = await fetch('/api/xiaomi/verify-2fa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const body = await res.json();
+      if (res.ok) {
+        document.getElementById('xPass').value = '';
+        document.getElementById('x2faCode').value = '';
+        document.getElementById('twoFaBox').style.display = 'none';
+        xDialog.close();
+        await refreshXiaomiStatus();
+        document.getElementById('statusMsg').textContent = `Connected Xiaomi (${body.user_id}). Click Sync 30d.`;
+      } else {
+        errEl.textContent = body.error || '2FA verification failed';
+      }
+    });
+
+    document.getElementById('dateSelect').addEventListener('change', e => loadDashboard(e.target.value));
+    document.getElementById('syncBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('syncBtn');
+      const msg = document.getElementById('statusMsg');
+      btn.disabled = true;
+      msg.textContent = 'Syncing 30 days from Xiaomi Cloud...';
+      try {
+        const res = await fetch('/api/sync?days=30', { method: 'POST' });
+        const body = await res.json();
+        msg.textContent = res.ok
+          ? `Synced ${body.records_synced} records across ${body.days_recomputed} day(s) [${(body.keys_fetched || []).join(', ')}].`
+          : `Sync error: ${body.error}`;
+        await loadDashboard();
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    const dialog = document.getElementById('profileDialog');
+    document.getElementById('profileBtn').addEventListener('click', () => {
+      if (!currentProfile) return;
+      document.getElementById('pAge').value = currentProfile.age;
+      document.getElementById('pSex').value = currentProfile.sex;
+      document.getElementById('pHeight').value = currentProfile.height_cm;
+      document.getElementById('pWeight').value = currentProfile.weight_kg;
+      document.getElementById('pBmr').value = currentProfile.bmr_kcal;
+      document.getElementById('pGoal').value = currentProfile.daily_step_goal;
+      dialog.showModal();
+    });
+    document.getElementById('closeProfile').addEventListener('click', () => dialog.close());
+    document.getElementById('profileForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const payload = {
+        ...currentProfile,
+        age: Number(document.getElementById('pAge').value),
+        sex: document.getElementById('pSex').value,
+        height_cm: Number(document.getElementById('pHeight').value),
+        weight_kg: Number(document.getElementById('pWeight').value),
+        bmr_kcal: Number(document.getElementById('pBmr').value),
+        daily_step_goal: Number(document.getElementById('pGoal').value),
+      };
+      await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      dialog.close();
+      await loadDashboard();
+    });
+
+    refreshXiaomiStatus();
+    const initialDate = new URLSearchParams(window.location.search).get('date') || '';
+    loadDashboard(initialDate);
+  </script>
+</body>
+</html>

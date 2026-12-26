@@ -1,0 +1,266 @@
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub const VIETNAM_OFFSET_SECONDS: i32 = 7 * 3600;
+
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct Kilocalories(f64);
+
+impl Kilocalories {
+    pub fn new(value: f64) -> Self {
+        Self(value.max(0.0))
+    }
+
+    pub fn value(self) -> f64 {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnergyPayload {
+    // INVARIANT: Always deserialize inKilocalories; Health Connect inCalories is 1000x small calories.
+    #[serde(rename = "inKilocalories")]
+    pub in_kilocalories: f64,
+}
+
+impl From<EnergyPayload> for Kilocalories {
+    fn from(payload: EnergyPayload) -> Self {
+        Self::new(payload.in_kilocalories)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct LocalDate(NaiveDate);
+
+impl LocalDate {
+    pub fn from_utc(utc: DateTime<Utc>) -> Self {
+        let offset = FixedOffset::east_opt(VIETNAM_OFFSET_SECONDS).unwrap_or_else(|| {
+            DateTime::<Utc>::UNIX_EPOCH
+                .fixed_offset()
+                .offset()
+                .to_owned()
+        });
+        Self(utc.with_timezone(&offset).date_naive())
+    }
+
+    pub fn parse(s: &str) -> Result<Self, chrono::ParseError> {
+        Ok(Self(NaiveDate::parse_from_str(s, "%Y-%m-%d")?))
+    }
+
+    pub fn from_naive(date: NaiveDate) -> Self {
+        Self(date)
+    }
+
+    pub fn as_naive(self) -> NaiveDate {
+        self.0
+    }
+
+    pub fn today_vietnam() -> Self {
+        Self::from_utc(Utc::now())
+    }
+}
+
+impl std::fmt::Display for LocalDate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0.format("%Y-%m-%d"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sex {
+    Male,
+    Female,
+}
+
+impl Sex {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Male => "male",
+            Self::Female => "female",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s.to_lowercase().as_str() {
+            "female" => Self::Female,
+            _ => Self::Male,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserProfile {
+    pub age: u8,
+    pub sex: Sex,
+    pub height_cm: f64,
+    pub weight_kg: f64,
+    pub resting_hr_baseline: Option<f64>,
+    pub bmr_kcal: f64,
+    pub daily_step_goal: u32,
+    pub updated_at: String,
+}
+
+impl Default for UserProfile {
+    fn default() -> Self {
+        Self {
+            age: 23,
+            sex: Sex::Male,
+            height_cm: 175.0,
+            weight_kg: 78.4,
+            resting_hr_baseline: None,
+            bmr_kcal: 1771.0,
+            daily_step_goal: 8000,
+            updated_at: Utc::now().to_rfc3339(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RawRecord {
+    pub id: String,
+    pub record_type: String,
+    pub start_time: String,
+    pub end_time: Option<String>,
+    pub app_origin: String,
+    pub payload_json: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HrSample {
+    pub timestamp: DateTime<Utc>,
+    pub bpm: f64,
+    pub is_high_res: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeduplicatedHrStream {
+    samples: Vec<HrSample>,
+}
+
+impl DeduplicatedHrStream {
+    pub fn from_samples(raw: Vec<HrSample>) -> Self {
+        let mut by_ts: BTreeMap<i64, HrSample> = BTreeMap::new();
+        for sample in raw {
+            if !sample.bpm.is_finite() || sample.bpm <= 20.0 || sample.bpm >= 250.0 {
+                continue;
+            }
+            let ts = sample.timestamp.timestamp();
+            by_ts
+                .entry(ts)
+                .and_modify(|existing| {
+                    if sample.is_high_res && !existing.is_high_res {
+                        *existing = sample;
+                    }
+                })
+                .or_insert(sample);
+        }
+        Self {
+            samples: by_ts.into_values().collect(),
+        }
+    }
+
+    pub fn samples(&self) -> &[HrSample] {
+        &self.samples
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StepTier {
+    Sedentary,
+    LowActive,
+    SomewhatActive,
+    Active,
+    HighlyActive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RestingHrSource {
+    HealthConnectRhr,
+    NocturnalProxy,
+    QuiescentDaytimeProxy,
+    ProfileBaseline,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StrainMethod {
+    BanisterTrimp,
+    EdwardsTrimp,
+    AmbulatoryFallback,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StrainLevel {
+    Light,
+    Moderate,
+    High,
+    VeryHigh,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReadinessStatus {
+    CollectingBaseline,
+    Green,
+    Yellow,
+    Red,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConfidenceLevel {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HrZonesMinutes {
+    pub z0_below_50: f64,
+    pub z1_50_60: f64,
+    pub z2_60_70: f64,
+    pub z3_70_80: f64,
+    pub z4_80_90: f64,
+    pub z5_90_plus: f64,
+    pub method: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DailySummary {
+    pub date: String,
+    pub total_steps: u32,
+    pub step_tier: StepTier,
+    pub step_goal_pct: f64,
+    pub is_partial_day: bool,
+    pub active_kcal: f64,
+    pub hr_min: Option<f64>,
+    pub hr_avg: Option<f64>,
+    pub hr_max: Option<f64>,
+    pub hr_max_estimated: f64,
+    pub hr_resting: Option<f64>,
+    pub hr_resting_source: RestingHrSource,
+    pub hr_covered_minutes: f64,
+    pub hr_zones: HrZonesMinutes,
+    pub exercise_minutes: f64,
+    pub sleep_minutes: f64,
+    pub sleep_deep_minutes: f64,
+    pub sleep_light_minutes: f64,
+    pub sleep_rem_minutes: f64,
+    pub spo2_avg: Option<f64>,
+    pub spo2_min: Option<f64>,
+    pub stress_avg: Option<f64>,
+    pub strain_score: f64,
+    pub strain_level: StrainLevel,
+    pub strain_method: StrainMethod,
+    pub is_valid_baseline_day: bool,
+    pub baseline_days_count: u32,
+    pub readiness_status: ReadinessStatus,
+    pub confidence_level: ConfidenceLevel,
+    pub readiness_reasons: Vec<String>,
+    pub computed_at: String,
+}
