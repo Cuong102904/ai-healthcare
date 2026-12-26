@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MSG_FILE="$1"
+if grep -iE '^(Co-Authored-By:|Generated with )' "$MSG_FILE" >/dev/null 2>&1; then
+  echo "ERROR: Commit message must not contain Co-Authored-By or AI attribution lines."
+  exit 1
+fi

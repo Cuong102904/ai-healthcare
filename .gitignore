@@ -1,0 +1,23 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Local secrets & personal health data (NEVER commit)
+.env
+*.env
+!*.env.example
+service-account.json
+*firebase-adminsdk*.json
+health_data.json
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# Third-party self-hosted bridge
+HCGateway/
+mihealth-api/
+
+# OS & editor
+.DS_Store
+.vscode/
+.idea/
