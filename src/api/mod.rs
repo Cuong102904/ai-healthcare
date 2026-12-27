@@ -44,6 +44,7 @@ pub struct Verify2faRequest {
 #[derive(Debug, Serialize)]
 pub struct XiaomiStatusResponse {
     pub connected: bool,
+    pub imap_configured: bool,
     pub user_id: Option<String>,
     pub region: Option<String>,
     pub updated_at: Option<String>,
@@ -80,11 +81,15 @@ async fn health_check() -> Json<serde_json::Value> {
 }
 
 async fn xiaomi_status(State(state): State<AppState>) -> impl IntoResponse {
-    match state.db.get_xiaomi_session() {
+    let imap_configured = std::env::var("GMAIL_USER").is_ok_and(|v| !v.trim().is_empty())
+        && std::env::var("GMAIL_APP_PASSWORD").is_ok_and(|v| !v.trim().is_empty());
+
+    match state.db.get_xiaomi_session().await {
         Ok(Some(s)) => (
             StatusCode::OK,
             Json(XiaomiStatusResponse {
                 connected: true,
+                imap_configured,
                 user_id: Some(s.user_id),
                 region: Some(s.region),
                 updated_at: Some(s.updated_at),
@@ -95,6 +100,7 @@ async fn xiaomi_status(State(state): State<AppState>) -> impl IntoResponse {
             StatusCode::OK,
             Json(XiaomiStatusResponse {
                 connected: false,
+                imap_configured,
                 user_id: None,
                 region: None,
                 updated_at: None,
@@ -123,7 +129,7 @@ async fn xiaomi_login(
     .await
     {
         Ok(LoginOutcome::Authenticated(session)) => {
-            match state.db.upsert_xiaomi_session(&session) {
+            match state.db.upsert_xiaomi_session(&session).await {
                 Ok(()) => (
                     StatusCode::OK,
                     Json(serde_json::json!({
@@ -186,7 +192,7 @@ async fn xiaomi_verify_2fa(
     };
 
     match finish_2fa(&pending, &req.code).await {
-        Ok(session) => match state.db.upsert_xiaomi_session(&session) {
+        Ok(session) => match state.db.upsert_xiaomi_session(&session).await {
             Ok(()) => (
                 StatusCode::OK,
                 Json(serde_json::json!({
@@ -216,7 +222,7 @@ async fn xiaomi_verify_2fa(
 }
 
 async fn xiaomi_logout(State(state): State<AppState>) -> impl IntoResponse {
-    match state.db.delete_xiaomi_session() {
+    match state.db.delete_xiaomi_session().await {
         Ok(()) => (
             StatusCode::OK,
             Json(serde_json::json!({ "connected": false })),
@@ -231,7 +237,7 @@ async fn xiaomi_logout(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn get_profile(State(state): State<AppState>) -> impl IntoResponse {
-    match state.db.get_profile() {
+    match state.db.get_profile().await {
         Ok(profile) => (StatusCode::OK, Json(profile)).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -245,9 +251,9 @@ async fn update_profile(
     State(state): State<AppState>,
     Json(payload): Json<UserProfile>,
 ) -> impl IntoResponse {
-    match state.db.upsert_profile(&payload) {
+    match state.db.upsert_profile(&payload).await {
         Ok(saved) => {
-            let _ = recompute_and_store(&state.db);
+            let _ = recompute_and_store(&state.db).await;
             (StatusCode::OK, Json(saved)).into_response()
         }
         Err(e) => (
@@ -277,7 +283,7 @@ async fn get_dashboard(
     State(state): State<AppState>,
     Query(query): Query<DashboardQuery>,
 ) -> impl IntoResponse {
-    let profile = match state.db.get_profile() {
+    let profile = match state.db.get_profile().await {
         Ok(p) => p,
         Err(e) => {
             return (
@@ -288,7 +294,7 @@ async fn get_dashboard(
         }
     };
 
-    let summaries = match state.db.list_daily_summaries(30) {
+    let summaries = match state.db.list_daily_summaries(30).await {
         Ok(s) => s,
         Err(e) => {
             return (

@@ -1,70 +1,54 @@
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, HrZonesMinutes, RawRecord, ReadinessStatus, RestingHrSource,
-    Sex, StepTier, StrainLevel, StrainMethod, UserProfile,
+    Sex, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
 };
 use crate::xiaomi::auth::XiaomiSession;
 use chrono::Utc;
-use rusqlite::{Connection, OptionalExtension, params};
-use std::path::Path;
-use std::sync::Mutex;
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, Row};
 use thiserror::Error;
+
+pub const DEFAULT_DATABASE_URL: &str =
+    "postgres://health:health_local_dev@127.0.0.1:5439/ai_healthcare";
 
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error("database error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
+    Sqlx(#[from] sqlx::Error),
     #[error("serialization error: {0}")]
     Serde(#[from] serde_json::Error),
-    #[error("lock poisoned")]
-    LockPoisoned,
-    #[error("io error: {0}")]
-    Io(#[from] std::io::Error),
 }
 
+#[derive(Clone)]
 pub struct Database {
-    conn: Mutex<Connection>,
+    pool: PgPool,
 }
 
 impl Database {
-    pub fn open(path: &Path) -> Result<Self, StorageError> {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent)?;
-        }
-        let conn = Connection::open(path)?;
-        let db = Self {
-            conn: Mutex::new(conn),
-        };
-        db.init_schema()?;
+    pub async fn connect(database_url: &str) -> Result<Self, StorageError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(database_url)
+            .await?;
+        let db = Self { pool };
+        db.init_schema().await?;
         Ok(db)
     }
 
-    pub fn open_in_memory() -> Result<Self, StorageError> {
-        let conn = Connection::open_in_memory()?;
-        let db = Self {
-            conn: Mutex::new(conn),
-        };
-        db.init_schema()?;
-        Ok(db)
-    }
-
-    fn init_schema(&self) -> Result<(), StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        conn.execute_batch(
+    async fn init_schema(&self) -> Result<(), StorageError> {
+        for ddl in [
             "CREATE TABLE IF NOT EXISTS user_profile (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
-                age INTEGER NOT NULL,
+                age SMALLINT NOT NULL,
                 sex TEXT NOT NULL,
-                height_cm REAL NOT NULL,
-                weight_kg REAL NOT NULL,
-                resting_hr_baseline REAL,
-                bmr_kcal REAL NOT NULL,
+                height_cm DOUBLE PRECISION NOT NULL,
+                weight_kg DOUBLE PRECISION NOT NULL,
+                resting_hr_baseline DOUBLE PRECISION,
+                bmr_kcal DOUBLE PRECISION NOT NULL,
                 daily_step_goal INTEGER NOT NULL,
                 updated_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS xiaomi_session (
+            )",
+            "CREATE TABLE IF NOT EXISTS xiaomi_session (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 user_id TEXT NOT NULL,
                 cuser_id TEXT NOT NULL,
@@ -73,9 +57,8 @@ impl Database {
                 service_token TEXT NOT NULL,
                 region TEXT NOT NULL,
                 updated_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS raw_records (
+            )",
+            "CREATE TABLE IF NOT EXISTS raw_records (
                 id TEXT PRIMARY KEY,
                 record_type TEXT NOT NULL,
                 start_time TEXT NOT NULL,
@@ -83,235 +66,222 @@ impl Database {
                 app_origin TEXT NOT NULL,
                 payload_json TEXT NOT NULL,
                 synced_at TEXT NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_raw_records_type_start
-                ON raw_records(record_type, start_time);
-
-            CREATE TABLE IF NOT EXISTS daily_summaries (
+            )",
+            "CREATE INDEX IF NOT EXISTS idx_raw_records_type_start
+                ON raw_records(record_type, start_time)",
+            "CREATE TABLE IF NOT EXISTS daily_summaries (
                 date TEXT PRIMARY KEY,
                 total_steps INTEGER NOT NULL,
                 step_tier TEXT NOT NULL,
-                step_goal_pct REAL NOT NULL,
-                is_partial_day INTEGER NOT NULL,
-                active_kcal REAL NOT NULL,
-                hr_min REAL,
-                hr_avg REAL,
-                hr_max REAL,
-                hr_max_estimated REAL NOT NULL,
-                hr_resting REAL,
+                step_goal_pct DOUBLE PRECISION NOT NULL,
+                is_partial_day BOOLEAN NOT NULL,
+                active_kcal DOUBLE PRECISION NOT NULL,
+                hr_min DOUBLE PRECISION,
+                hr_avg DOUBLE PRECISION,
+                hr_max DOUBLE PRECISION,
+                hr_max_estimated DOUBLE PRECISION NOT NULL,
+                hr_resting DOUBLE PRECISION,
                 hr_resting_source TEXT NOT NULL,
-                hr_covered_minutes REAL NOT NULL,
+                hr_covered_minutes DOUBLE PRECISION NOT NULL,
                 hr_zones_json TEXT NOT NULL,
-                exercise_minutes REAL NOT NULL,
-                sleep_minutes REAL NOT NULL DEFAULT 0.0,
-                sleep_deep_minutes REAL NOT NULL DEFAULT 0.0,
-                sleep_light_minutes REAL NOT NULL DEFAULT 0.0,
-                sleep_rem_minutes REAL NOT NULL DEFAULT 0.0,
-                spo2_avg REAL,
-                spo2_min REAL,
-                stress_avg REAL,
-                strain_score REAL NOT NULL,
+                exercise_minutes DOUBLE PRECISION NOT NULL,
+                sleep_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                sleep_deep_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                sleep_light_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                sleep_rem_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                spo2_avg DOUBLE PRECISION,
+                spo2_min DOUBLE PRECISION,
+                stress_avg DOUBLE PRECISION,
+                strain_score DOUBLE PRECISION NOT NULL,
                 strain_level TEXT NOT NULL,
                 strain_method TEXT NOT NULL,
-                is_valid_baseline_day INTEGER NOT NULL,
+                is_valid_baseline_day BOOLEAN NOT NULL,
                 baseline_days_count INTEGER NOT NULL,
                 readiness_status TEXT NOT NULL,
                 confidence_level TEXT NOT NULL,
                 readiness_reasons_json TEXT NOT NULL,
                 computed_at TEXT NOT NULL
-            );",
-        )?;
-
-        for alter in [
-            "ALTER TABLE daily_summaries ADD COLUMN sleep_minutes REAL NOT NULL DEFAULT 0.0",
-            "ALTER TABLE daily_summaries ADD COLUMN sleep_deep_minutes REAL NOT NULL DEFAULT 0.0",
-            "ALTER TABLE daily_summaries ADD COLUMN sleep_light_minutes REAL NOT NULL DEFAULT 0.0",
-            "ALTER TABLE daily_summaries ADD COLUMN sleep_rem_minutes REAL NOT NULL DEFAULT 0.0",
-            "ALTER TABLE daily_summaries ADD COLUMN spo2_avg REAL",
-            "ALTER TABLE daily_summaries ADD COLUMN spo2_min REAL",
-            "ALTER TABLE daily_summaries ADD COLUMN stress_avg REAL",
+            )",
+            "ALTER TABLE daily_summaries ADD COLUMN IF NOT EXISTS sleep_detail_json TEXT NOT NULL DEFAULT '{}'",
         ] {
-            let _ = conn.execute(alter, []);
+            sqlx::query(ddl).execute(&self.pool).await?;
         }
         Ok(())
     }
 
-    pub fn get_xiaomi_session(&self) -> Result<Option<XiaomiSession>, StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        let row = conn
-            .query_row(
-                "SELECT user_id, cuser_id, pass_token, ssecurity, service_token, region, updated_at
-                 FROM xiaomi_session WHERE id = 1",
-                [],
-                |r| {
-                    Ok(XiaomiSession {
-                        user_id: r.get(0)?,
-                        cuser_id: r.get(1)?,
-                        pass_token: r.get(2)?,
-                        ssecurity: r.get(3)?,
-                        service_token: r.get(4)?,
-                        region: r.get(5)?,
-                        updated_at: r.get(6)?,
-                    })
-                },
-            )
-            .optional()?;
-        Ok(row)
+    pub async fn get_xiaomi_session(&self) -> Result<Option<XiaomiSession>, StorageError> {
+        let row = sqlx::query(
+            "SELECT user_id, cuser_id, pass_token, ssecurity, service_token, region, updated_at
+             FROM xiaomi_session WHERE id = 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(|r| XiaomiSession {
+            user_id: r.get("user_id"),
+            cuser_id: r.get("cuser_id"),
+            pass_token: r.get("pass_token"),
+            ssecurity: r.get("ssecurity"),
+            service_token: r.get("service_token"),
+            region: r.get("region"),
+            updated_at: r.get("updated_at"),
+        }))
     }
 
-    pub fn upsert_xiaomi_session(&self, session: &XiaomiSession) -> Result<(), StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        conn.execute(
+    pub async fn upsert_xiaomi_session(&self, session: &XiaomiSession) -> Result<(), StorageError> {
+        sqlx::query(
             "INSERT INTO xiaomi_session (id, user_id, cuser_id, pass_token, ssecurity, service_token, region, updated_at)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(id) DO UPDATE SET
-                user_id = excluded.user_id,
-                cuser_id = excluded.cuser_id,
-                pass_token = excluded.pass_token,
-                ssecurity = excluded.ssecurity,
-                service_token = excluded.service_token,
-                region = excluded.region,
-                updated_at = excluded.updated_at",
-            params![
-                session.user_id,
-                session.cuser_id,
-                session.pass_token,
-                session.ssecurity,
-                session.service_token,
-                session.region,
-                session.updated_at,
-            ],
-        )?;
+             VALUES (1, $1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (id) DO UPDATE SET
+                user_id = EXCLUDED.user_id,
+                cuser_id = EXCLUDED.cuser_id,
+                pass_token = EXCLUDED.pass_token,
+                ssecurity = EXCLUDED.ssecurity,
+                service_token = EXCLUDED.service_token,
+                region = EXCLUDED.region,
+                updated_at = EXCLUDED.updated_at",
+        )
+        .bind(&session.user_id)
+        .bind(&session.cuser_id)
+        .bind(&session.pass_token)
+        .bind(&session.ssecurity)
+        .bind(&session.service_token)
+        .bind(&session.region)
+        .bind(&session.updated_at)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
-    pub fn delete_xiaomi_session(&self) -> Result<(), StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        conn.execute("DELETE FROM xiaomi_session WHERE id = 1", [])?;
+    pub async fn delete_xiaomi_session(&self) -> Result<(), StorageError> {
+        sqlx::query("DELETE FROM xiaomi_session WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
-    pub fn get_profile(&self) -> Result<UserProfile, StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        let row = conn
-            .query_row(
-                "SELECT age, sex, height_cm, weight_kg, resting_hr_baseline, bmr_kcal, daily_step_goal, updated_at
-                 FROM user_profile WHERE id = 1",
-                [],
-                |r| {
-                    Ok(UserProfile {
-                        age: r.get(0)?,
-                        sex: Sex::parse(&r.get::<_, String>(1)?),
-                        height_cm: r.get(2)?,
-                        weight_kg: r.get(3)?,
-                        resting_hr_baseline: r.get(4)?,
-                        bmr_kcal: r.get(5)?,
-                        daily_step_goal: r.get(6)?,
-                        updated_at: r.get(7)?,
-                    })
-                },
-            )
-            .optional()?;
+    pub async fn get_profile(&self) -> Result<UserProfile, StorageError> {
+        let row = sqlx::query(
+            "SELECT age, sex, height_cm, weight_kg, resting_hr_baseline, bmr_kcal, daily_step_goal, updated_at
+             FROM user_profile WHERE id = 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
 
-        Ok(row.unwrap_or_default())
+        Ok(match row {
+            Some(r) => {
+                let age: i16 = r.get("age");
+                let sex_str: String = r.get("sex");
+                let goal: i32 = r.get("daily_step_goal");
+                UserProfile {
+                    age: u8::try_from(age).unwrap_or(23),
+                    sex: Sex::parse(&sex_str),
+                    height_cm: r.get("height_cm"),
+                    weight_kg: r.get("weight_kg"),
+                    resting_hr_baseline: r.get("resting_hr_baseline"),
+                    bmr_kcal: r.get("bmr_kcal"),
+                    daily_step_goal: u32::try_from(goal).unwrap_or(8000),
+                    updated_at: r.get("updated_at"),
+                }
+            }
+            None => UserProfile::default(),
+        })
     }
 
-    pub fn upsert_profile(&self, profile: &UserProfile) -> Result<UserProfile, StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
+    pub async fn upsert_profile(&self, profile: &UserProfile) -> Result<UserProfile, StorageError> {
         let updated_at = Utc::now().to_rfc3339();
-        conn.execute(
+        sqlx::query(
             "INSERT INTO user_profile (id, age, sex, height_cm, weight_kg, resting_hr_baseline, bmr_kcal, daily_step_goal, updated_at)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(id) DO UPDATE SET
-                age = excluded.age,
-                sex = excluded.sex,
-                height_cm = excluded.height_cm,
-                weight_kg = excluded.weight_kg,
-                resting_hr_baseline = excluded.resting_hr_baseline,
-                bmr_kcal = excluded.bmr_kcal,
-                daily_step_goal = excluded.daily_step_goal,
-                updated_at = excluded.updated_at",
-            params![
-                profile.age,
-                profile.sex.as_str(),
-                profile.height_cm,
-                profile.weight_kg,
-                profile.resting_hr_baseline,
-                profile.bmr_kcal,
-                profile.daily_step_goal,
-                updated_at,
-            ],
-        )?;
+             VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (id) DO UPDATE SET
+                age = EXCLUDED.age,
+                sex = EXCLUDED.sex,
+                height_cm = EXCLUDED.height_cm,
+                weight_kg = EXCLUDED.weight_kg,
+                resting_hr_baseline = EXCLUDED.resting_hr_baseline,
+                bmr_kcal = EXCLUDED.bmr_kcal,
+                daily_step_goal = EXCLUDED.daily_step_goal,
+                updated_at = EXCLUDED.updated_at",
+        )
+        .bind(i16::from(profile.age))
+        .bind(profile.sex.as_str())
+        .bind(profile.height_cm)
+        .bind(profile.weight_kg)
+        .bind(profile.resting_hr_baseline)
+        .bind(profile.bmr_kcal)
+        .bind(i32::try_from(profile.daily_step_goal).unwrap_or(8000))
+        .bind(&updated_at)
+        .execute(&self.pool)
+        .await?;
+
         let mut saved = profile.clone();
         saved.updated_at = updated_at;
         Ok(saved)
     }
 
-    pub fn upsert_raw_records(&self, records: &[RawRecord]) -> Result<usize, StorageError> {
-        let mut conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        let tx = conn.transaction()?;
-        let now = Utc::now().to_rfc3339();
-        {
-            let mut stmt = tx.prepare(
-                "INSERT INTO raw_records (id, record_type, start_time, end_time, app_origin, payload_json, synced_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(id) DO UPDATE SET
-                    record_type = excluded.record_type,
-                    start_time = excluded.start_time,
-                    end_time = excluded.end_time,
-                    app_origin = excluded.app_origin,
-                    payload_json = excluded.payload_json,
-                    synced_at = excluded.synced_at",
-            )?;
-            for r in records {
-                stmt.execute(params![
-                    r.id,
-                    r.record_type,
-                    r.start_time,
-                    r.end_time,
-                    r.app_origin,
-                    r.payload_json,
-                    now,
-                ])?;
-            }
+    pub async fn upsert_raw_records(&self, records: &[RawRecord]) -> Result<usize, StorageError> {
+        if records.is_empty() {
+            return Ok(0);
         }
-        tx.commit()?;
+        let mut tx = self.pool.begin().await?;
+        let now = Utc::now().to_rfc3339();
+        for r in records {
+            sqlx::query(
+                "INSERT INTO raw_records (id, record_type, start_time, end_time, app_origin, payload_json, synced_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 ON CONFLICT (id) DO UPDATE SET
+                    record_type = EXCLUDED.record_type,
+                    start_time = EXCLUDED.start_time,
+                    end_time = EXCLUDED.end_time,
+                    app_origin = EXCLUDED.app_origin,
+                    payload_json = EXCLUDED.payload_json,
+                    synced_at = EXCLUDED.synced_at",
+            )
+            .bind(&r.id)
+            .bind(&r.record_type)
+            .bind(&r.start_time)
+            .bind(&r.end_time)
+            .bind(&r.app_origin)
+            .bind(&r.payload_json)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
         Ok(records.len())
     }
 
-    pub fn list_all_raw_records(&self) -> Result<Vec<RawRecord>, StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        let mut stmt = conn.prepare(
+    pub async fn list_all_raw_records(&self) -> Result<Vec<RawRecord>, StorageError> {
+        let rows = sqlx::query(
             "SELECT id, record_type, start_time, end_time, app_origin, payload_json
              FROM raw_records ORDER BY start_time ASC",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(RawRecord {
-                id: r.get(0)?,
-                record_type: r.get(1)?,
-                start_time: r.get(2)?,
-                end_time: r.get(3)?,
-                app_origin: r.get(4)?,
-                payload_json: r.get(5)?,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| RawRecord {
+                id: r.get("id"),
+                record_type: r.get("record_type"),
+                start_time: r.get("start_time"),
+                end_time: r.get("end_time"),
+                app_origin: r.get("app_origin"),
+                payload_json: r.get("payload_json"),
             })
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
+            .collect())
     }
 
-    pub fn count_raw_records(&self) -> Result<usize, StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM raw_records", [], |r| r.get(0))?;
-        Ok(usize::try_from(count).unwrap_or(0))
-    }
-
-    pub fn upsert_daily_summary(&self, summary: &DailySummary) -> Result<(), StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        conn.execute(
+    pub async fn upsert_daily_summary(&self, summary: &DailySummary) -> Result<(), StorageError> {
+        let sleep_detail = serde_json::json!({
+            "awake_minutes": summary.sleep_awake_minutes,
+            "awake_count": summary.sleep_awake_count,
+            "breath_quality": summary.sleep_breath_quality,
+            "bedtime": summary.sleep_bedtime,
+            "wakeup": summary.sleep_wakeup,
+            "segments": summary.sleep_segments,
+        });
+        sqlx::query(
             "INSERT INTO daily_summaries (
                 date, total_steps, step_tier, step_goal_pct, is_partial_day,
                 active_kcal, hr_min, hr_avg, hr_max, hr_max_estimated,
@@ -320,83 +290,87 @@ impl Database {
                 sleep_rem_minutes, spo2_avg, spo2_min, stress_avg,
                 strain_score, strain_level, strain_method,
                 is_valid_baseline_day, baseline_days_count, readiness_status,
-                confidence_level, readiness_reasons_json, computed_at
+                confidence_level, readiness_reasons_json, computed_at, sleep_detail_json
             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-                ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
+                $23, $24, $25, $26, $27, $28, $29, $30, $31, $32
             )
-            ON CONFLICT(date) DO UPDATE SET
-                total_steps = excluded.total_steps,
-                step_tier = excluded.step_tier,
-                step_goal_pct = excluded.step_goal_pct,
-                is_partial_day = excluded.is_partial_day,
-                active_kcal = excluded.active_kcal,
-                hr_min = excluded.hr_min,
-                hr_avg = excluded.hr_avg,
-                hr_max = excluded.hr_max,
-                hr_max_estimated = excluded.hr_max_estimated,
-                hr_resting = excluded.hr_resting,
-                hr_resting_source = excluded.hr_resting_source,
-                hr_covered_minutes = excluded.hr_covered_minutes,
-                hr_zones_json = excluded.hr_zones_json,
-                exercise_minutes = excluded.exercise_minutes,
-                sleep_minutes = excluded.sleep_minutes,
-                sleep_deep_minutes = excluded.sleep_deep_minutes,
-                sleep_light_minutes = excluded.sleep_light_minutes,
-                sleep_rem_minutes = excluded.sleep_rem_minutes,
-                spo2_avg = excluded.spo2_avg,
-                spo2_min = excluded.spo2_min,
-                stress_avg = excluded.stress_avg,
-                strain_score = excluded.strain_score,
-                strain_level = excluded.strain_level,
-                strain_method = excluded.strain_method,
-                is_valid_baseline_day = excluded.is_valid_baseline_day,
-                baseline_days_count = excluded.baseline_days_count,
-                readiness_status = excluded.readiness_status,
-                confidence_level = excluded.confidence_level,
-                readiness_reasons_json = excluded.readiness_reasons_json,
-                computed_at = excluded.computed_at",
-            params![
-                summary.date,
-                summary.total_steps,
-                serde_json::to_string(&summary.step_tier)?,
-                summary.step_goal_pct,
-                i32::from(summary.is_partial_day),
-                summary.active_kcal,
-                summary.hr_min,
-                summary.hr_avg,
-                summary.hr_max,
-                summary.hr_max_estimated,
-                summary.hr_resting,
-                serde_json::to_string(&summary.hr_resting_source)?,
-                summary.hr_covered_minutes,
-                serde_json::to_string(&summary.hr_zones)?,
-                summary.exercise_minutes,
-                summary.sleep_minutes,
-                summary.sleep_deep_minutes,
-                summary.sleep_light_minutes,
-                summary.sleep_rem_minutes,
-                summary.spo2_avg,
-                summary.spo2_min,
-                summary.stress_avg,
-                summary.strain_score,
-                serde_json::to_string(&summary.strain_level)?,
-                serde_json::to_string(&summary.strain_method)?,
-                i32::from(summary.is_valid_baseline_day),
-                summary.baseline_days_count,
-                serde_json::to_string(&summary.readiness_status)?,
-                serde_json::to_string(&summary.confidence_level)?,
-                serde_json::to_string(&summary.readiness_reasons)?,
-                summary.computed_at,
-            ],
-        )?;
+            ON CONFLICT (date) DO UPDATE SET
+                total_steps = EXCLUDED.total_steps,
+                step_tier = EXCLUDED.step_tier,
+                step_goal_pct = EXCLUDED.step_goal_pct,
+                is_partial_day = EXCLUDED.is_partial_day,
+                active_kcal = EXCLUDED.active_kcal,
+                hr_min = EXCLUDED.hr_min,
+                hr_avg = EXCLUDED.hr_avg,
+                hr_max = EXCLUDED.hr_max,
+                hr_max_estimated = EXCLUDED.hr_max_estimated,
+                hr_resting = EXCLUDED.hr_resting,
+                hr_resting_source = EXCLUDED.hr_resting_source,
+                hr_covered_minutes = EXCLUDED.hr_covered_minutes,
+                hr_zones_json = EXCLUDED.hr_zones_json,
+                exercise_minutes = EXCLUDED.exercise_minutes,
+                sleep_minutes = EXCLUDED.sleep_minutes,
+                sleep_deep_minutes = EXCLUDED.sleep_deep_minutes,
+                sleep_light_minutes = EXCLUDED.sleep_light_minutes,
+                sleep_rem_minutes = EXCLUDED.sleep_rem_minutes,
+                spo2_avg = EXCLUDED.spo2_avg,
+                spo2_min = EXCLUDED.spo2_min,
+                stress_avg = EXCLUDED.stress_avg,
+                strain_score = EXCLUDED.strain_score,
+                strain_level = EXCLUDED.strain_level,
+                strain_method = EXCLUDED.strain_method,
+                is_valid_baseline_day = EXCLUDED.is_valid_baseline_day,
+                baseline_days_count = EXCLUDED.baseline_days_count,
+                readiness_status = EXCLUDED.readiness_status,
+                confidence_level = EXCLUDED.confidence_level,
+                readiness_reasons_json = EXCLUDED.readiness_reasons_json,
+                computed_at = EXCLUDED.computed_at,
+                sleep_detail_json = EXCLUDED.sleep_detail_json",
+        )
+        .bind(&summary.date)
+        .bind(i32::try_from(summary.total_steps).unwrap_or(i32::MAX))
+        .bind(serde_json::to_string(&summary.step_tier)?)
+        .bind(summary.step_goal_pct)
+        .bind(summary.is_partial_day)
+        .bind(summary.active_kcal)
+        .bind(summary.hr_min)
+        .bind(summary.hr_avg)
+        .bind(summary.hr_max)
+        .bind(summary.hr_max_estimated)
+        .bind(summary.hr_resting)
+        .bind(serde_json::to_string(&summary.hr_resting_source)?)
+        .bind(summary.hr_covered_minutes)
+        .bind(serde_json::to_string(&summary.hr_zones)?)
+        .bind(summary.exercise_minutes)
+        .bind(summary.sleep_minutes)
+        .bind(summary.sleep_deep_minutes)
+        .bind(summary.sleep_light_minutes)
+        .bind(summary.sleep_rem_minutes)
+        .bind(summary.spo2_avg)
+        .bind(summary.spo2_min)
+        .bind(summary.stress_avg)
+        .bind(summary.strain_score)
+        .bind(serde_json::to_string(&summary.strain_level)?)
+        .bind(serde_json::to_string(&summary.strain_method)?)
+        .bind(summary.is_valid_baseline_day)
+        .bind(i32::try_from(summary.baseline_days_count).unwrap_or(0))
+        .bind(serde_json::to_string(&summary.readiness_status)?)
+        .bind(serde_json::to_string(&summary.confidence_level)?)
+        .bind(serde_json::to_string(&summary.readiness_reasons)?)
+        .bind(&summary.computed_at)
+        .bind(sleep_detail.to_string())
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
-    pub fn list_daily_summaries(&self, limit: usize) -> Result<Vec<DailySummary>, StorageError> {
-        let conn = self.conn.lock().map_err(|_| StorageError::LockPoisoned)?;
-        let mut stmt = conn.prepare(
+    pub async fn list_daily_summaries(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<DailySummary>, StorageError> {
+        let rows = sqlx::query(
             "SELECT date, total_steps, step_tier, step_goal_pct, is_partial_day,
                     active_kcal, hr_min, hr_avg, hr_max, hr_max_estimated,
                     hr_resting, hr_resting_source, hr_covered_minutes, hr_zones_json,
@@ -404,80 +378,90 @@ impl Database {
                     sleep_rem_minutes, spo2_avg, spo2_min, stress_avg,
                     strain_score, strain_level, strain_method,
                     is_valid_baseline_day, baseline_days_count, readiness_status,
-                    confidence_level, readiness_reasons_json, computed_at
-             FROM daily_summaries ORDER BY date DESC LIMIT ?1",
-        )?;
-        let rows = stmt.query_map(params![limit as i64], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, u32>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, f64>(3)?,
-                r.get::<_, i32>(4)?,
-                r.get::<_, f64>(5)?,
-                r.get::<_, Option<f64>>(6)?,
-                r.get::<_, Option<f64>>(7)?,
-                r.get::<_, Option<f64>>(8)?,
-                r.get::<_, f64>(9)?,
-                r.get::<_, Option<f64>>(10)?,
-                r.get::<_, String>(11)?,
-                r.get::<_, f64>(12)?,
-                r.get::<_, String>(13)?,
-                r.get::<_, f64>(14)?,
-                r.get::<_, f64>(15)?,
-                r.get::<_, f64>(16)?,
-                r.get::<_, f64>(17)?,
-                r.get::<_, f64>(18)?,
-                r.get::<_, Option<f64>>(19)?,
-                r.get::<_, Option<f64>>(20)?,
-                r.get::<_, Option<f64>>(21)?,
-                r.get::<_, f64>(22)?,
-                r.get::<_, String>(23)?,
-                r.get::<_, String>(24)?,
-                r.get::<_, i32>(25)?,
-                r.get::<_, u32>(26)?,
-                r.get::<_, String>(27)?,
-                r.get::<_, String>(28)?,
-                r.get::<_, String>(29)?,
-                r.get::<_, String>(30)?,
-            ))
-        })?;
+                    confidence_level, readiness_reasons_json, computed_at, sleep_detail_json
+             FROM daily_summaries ORDER BY date DESC LIMIT $1",
+        )
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await?;
 
-        let mut summaries = Vec::new();
-        for row in rows {
-            let r = row?;
+        let mut summaries = Vec::with_capacity(rows.len());
+        for r in rows {
+            let total_steps: i32 = r.get("total_steps");
+            let baseline_days: i32 = r.get("baseline_days_count");
+            let step_tier: String = r.get("step_tier");
+            let hr_resting_source: String = r.get("hr_resting_source");
+            let hr_zones_json: String = r.get("hr_zones_json");
+            let strain_level: String = r.get("strain_level");
+            let strain_method: String = r.get("strain_method");
+            let readiness_status: String = r.get("readiness_status");
+            let confidence_level: String = r.get("confidence_level");
+            let readiness_reasons_json: String = r.get("readiness_reasons_json");
+            let sleep_detail_json: String = r.get("sleep_detail_json");
+            let sleep_detail: serde_json::Value =
+                serde_json::from_str(&sleep_detail_json).unwrap_or_default();
+            let sleep_awake_minutes = sleep_detail
+                .get("awake_minutes")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            let sleep_awake_count = sleep_detail
+                .get("awake_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as u32;
+            let sleep_breath_quality = sleep_detail
+                .get("breath_quality")
+                .and_then(serde_json::Value::as_u64)
+                .map(|v| v as u32);
+            let sleep_bedtime = sleep_detail
+                .get("bedtime")
+                .and_then(serde_json::Value::as_i64);
+            let sleep_wakeup = sleep_detail
+                .get("wakeup")
+                .and_then(serde_json::Value::as_i64);
+            let sleep_segments: Vec<SleepSegment> = sleep_detail
+                .get("segments")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+
             summaries.push(DailySummary {
-                date: r.0,
-                total_steps: r.1,
-                step_tier: serde_json::from_str::<StepTier>(&r.2)?,
-                step_goal_pct: r.3,
-                is_partial_day: r.4 != 0,
-                active_kcal: r.5,
-                hr_min: r.6,
-                hr_avg: r.7,
-                hr_max: r.8,
-                hr_max_estimated: r.9,
-                hr_resting: r.10,
-                hr_resting_source: serde_json::from_str::<RestingHrSource>(&r.11)?,
-                hr_covered_minutes: r.12,
-                hr_zones: serde_json::from_str::<HrZonesMinutes>(&r.13)?,
-                exercise_minutes: r.14,
-                sleep_minutes: r.15,
-                sleep_deep_minutes: r.16,
-                sleep_light_minutes: r.17,
-                sleep_rem_minutes: r.18,
-                spo2_avg: r.19,
-                spo2_min: r.20,
-                stress_avg: r.21,
-                strain_score: r.22,
-                strain_level: serde_json::from_str::<StrainLevel>(&r.23)?,
-                strain_method: serde_json::from_str::<StrainMethod>(&r.24)?,
-                is_valid_baseline_day: r.25 != 0,
-                baseline_days_count: r.26,
-                readiness_status: serde_json::from_str::<ReadinessStatus>(&r.27)?,
-                confidence_level: serde_json::from_str::<ConfidenceLevel>(&r.28)?,
-                readiness_reasons: serde_json::from_str::<Vec<String>>(&r.29)?,
-                computed_at: r.30,
+                date: r.get("date"),
+                total_steps: u32::try_from(total_steps).unwrap_or(0),
+                step_tier: serde_json::from_str::<StepTier>(&step_tier)?,
+                step_goal_pct: r.get("step_goal_pct"),
+                is_partial_day: r.get("is_partial_day"),
+                active_kcal: r.get("active_kcal"),
+                hr_min: r.get("hr_min"),
+                hr_avg: r.get("hr_avg"),
+                hr_max: r.get("hr_max"),
+                hr_max_estimated: r.get("hr_max_estimated"),
+                hr_resting: r.get("hr_resting"),
+                hr_resting_source: serde_json::from_str::<RestingHrSource>(&hr_resting_source)?,
+                hr_covered_minutes: r.get("hr_covered_minutes"),
+                hr_zones: serde_json::from_str::<HrZonesMinutes>(&hr_zones_json)?,
+                exercise_minutes: r.get("exercise_minutes"),
+                sleep_minutes: r.get("sleep_minutes"),
+                sleep_deep_minutes: r.get("sleep_deep_minutes"),
+                sleep_light_minutes: r.get("sleep_light_minutes"),
+                sleep_rem_minutes: r.get("sleep_rem_minutes"),
+                sleep_awake_minutes,
+                sleep_awake_count,
+                sleep_breath_quality,
+                sleep_bedtime,
+                sleep_wakeup,
+                sleep_segments,
+                spo2_avg: r.get("spo2_avg"),
+                spo2_min: r.get("spo2_min"),
+                stress_avg: r.get("stress_avg"),
+                strain_score: r.get("strain_score"),
+                strain_level: serde_json::from_str::<StrainLevel>(&strain_level)?,
+                strain_method: serde_json::from_str::<StrainMethod>(&strain_method)?,
+                is_valid_baseline_day: r.get("is_valid_baseline_day"),
+                baseline_days_count: u32::try_from(baseline_days).unwrap_or(0),
+                readiness_status: serde_json::from_str::<ReadinessStatus>(&readiness_status)?,
+                confidence_level: serde_json::from_str::<ConfidenceLevel>(&confidence_level)?,
+                readiness_reasons: serde_json::from_str::<Vec<String>>(&readiness_reasons_json)?,
+                computed_at: r.get("computed_at"),
             });
         }
         Ok(summaries)

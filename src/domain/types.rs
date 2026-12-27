@@ -231,6 +231,13 @@ pub struct HrZonesMinutes {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SleepSegment {
+    pub start_ts: i64,
+    pub end_ts: i64,
+    pub state: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DailySummary {
     pub date: String,
     pub total_steps: u32,
@@ -251,6 +258,18 @@ pub struct DailySummary {
     pub sleep_deep_minutes: f64,
     pub sleep_light_minutes: f64,
     pub sleep_rem_minutes: f64,
+    #[serde(default)]
+    pub sleep_awake_minutes: f64,
+    #[serde(default)]
+    pub sleep_awake_count: u32,
+    #[serde(default)]
+    pub sleep_breath_quality: Option<u32>,
+    #[serde(default)]
+    pub sleep_bedtime: Option<i64>,
+    #[serde(default)]
+    pub sleep_wakeup: Option<i64>,
+    #[serde(default)]
+    pub sleep_segments: Vec<SleepSegment>,
     pub spo2_avg: Option<f64>,
     pub spo2_min: Option<f64>,
     pub stress_avg: Option<f64>,

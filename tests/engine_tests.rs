@@ -5,7 +5,6 @@ use ai_healthcare::domain::types::{
 use ai_healthcare::engine::{
     classify_steps, compute_daily_strain, recompute_all_days, tanaka_hr_max, time_weighted_hr_stats,
 };
-use ai_healthcare::storage::Database;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 
 #[test]
@@ -111,47 +110,54 @@ fn banister_trimp_and_edwards_fallback() {
 }
 
 #[test]
-fn cold_start_readiness_and_sqlite_idempotency() {
-    let db = Database::open_in_memory();
-    assert!(db.is_ok());
-    if let Ok(db) = db {
-        let records = vec![
-            RawRecord {
-                id: "step-1".to_string(),
-                record_type: "steps".to_string(),
-                start_time: "2026-12-26T01:30:00Z".to_string(),
-                end_time: Some("2026-12-26T01:59:59Z".to_string()),
-                app_origin: "com.xiaomi.wearable".to_string(),
-                payload_json: r#"{"count": 8019}"#.to_string(),
-            },
-            RawRecord {
-                id: "kcal-1".to_string(),
-                record_type: "activeCaloriesBurned".to_string(),
-                start_time: "2026-12-26T01:30:00Z".to_string(),
-                end_time: None,
-                app_origin: "com.xiaomi.wearable".to_string(),
-                payload_json: r#"{"energy": {"inCalories": 780200.0, "inKilocalories": 780.2}}"#
-                    .to_string(),
-            },
-        ];
+fn cold_start_readiness_and_multi_device_deduplication() {
+    let records = vec![
+        RawRecord {
+            id: "mi:steps:huami:1".to_string(),
+            record_type: "mi_steps".to_string(),
+            start_time: "2026-12-19T02:00:00Z".to_string(),
+            end_time: None,
+            app_origin: "xiaomi_cloud:huami.32093/40877603".to_string(),
+            payload_json: r#"{"steps": 9707}"#.to_string(),
+        },
+        RawRecord {
+            id: "mi:steps:phone:1".to_string(),
+            record_type: "mi_steps".to_string(),
+            start_time: "2026-12-19T02:00:00Z".to_string(),
+            end_time: None,
+            app_origin: "xiaomi_cloud:hlth.gen_177917258630686".to_string(),
+            payload_json: r#"{"steps": 7392}"#.to_string(),
+        },
+        RawRecord {
+            id: "mi:kcal:huami:1".to_string(),
+            record_type: "mi_calories".to_string(),
+            start_time: "2026-12-19T02:00:00Z".to_string(),
+            end_time: None,
+            app_origin: "xiaomi_cloud:huami.32093/40877603".to_string(),
+            payload_json: r#"{"calories": 420.5}"#.to_string(),
+        },
+        RawRecord {
+            id: "mi:kcal:phone:1".to_string(),
+            record_type: "mi_calories".to_string(),
+            start_time: "2026-12-19T02:00:00Z".to_string(),
+            end_time: None,
+            app_origin: "xiaomi_cloud:hlth.gen_177917258630686".to_string(),
+            payload_json: r#"{"calories": 310.0}"#.to_string(),
+        },
+    ];
 
-        assert!(db.upsert_raw_records(&records).is_ok());
-        assert!(db.upsert_raw_records(&records).is_ok());
-        assert_eq!(db.count_raw_records().unwrap_or(0), 2);
-
-        let profile = UserProfile::default();
-        let today = LocalDate::parse("2026-12-26").unwrap_or_else(|_| LocalDate::today_vietnam());
-        let summaries = recompute_all_days(&records, &profile, today);
-        assert_eq!(summaries.len(), 1);
-        assert_eq!(summaries[0].total_steps, 8019);
-        assert_eq!(summaries[0].step_tier, StepTier::SomewhatActive);
-        assert!((summaries[0].active_kcal - 780.2).abs() < 1e-6);
-        assert_eq!(
-            summaries[0].readiness_status,
-            ReadinessStatus::CollectingBaseline
-        );
-        assert_eq!(summaries[0].hr_resting_source, RestingHrSource::Unavailable);
-    }
+    let profile = UserProfile::default();
+    let today = LocalDate::parse("2026-12-19").unwrap_or_else(|_| LocalDate::today_vietnam());
+    let summaries = recompute_all_days(&records, &profile, today);
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].total_steps, 9707);
+    assert_eq!(summaries[0].step_tier, StepTier::SomewhatActive);
+    assert!((summaries[0].active_kcal - 420.5).abs() < 1e-6);
+    assert_eq!(
+        summaries[0].readiness_status,
+        ReadinessStatus::CollectingBaseline
+    );
+    assert_eq!(summaries[0].hr_resting_source, RestingHrSource::Unavailable);
 }
 
 #[test]

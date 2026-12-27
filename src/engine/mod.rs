@@ -1,7 +1,7 @@
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, DeduplicatedHrStream, EnergyPayload, HrSample, HrZonesMinutes,
-    Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, StepTier,
-    StrainLevel, StrainMethod, UserProfile,
+    Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, SleepSegment,
+    StepTier, StrainLevel, StrainMethod, UserProfile,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -313,6 +313,8 @@ struct DayBucket {
     total_steps: u32,
     step_bucket_count: usize,
     step_buckets: HashMap<i64, u32>,
+    mi_steps_by_min: HashMap<i64, (u32, bool)>,
+    mi_kcal_by_min: HashMap<i64, (f64, bool)>,
     active_kcal: f64,
     hr_samples: Vec<HrSample>,
     hc_rhr_values: Vec<f64>,
@@ -323,6 +325,12 @@ struct DayBucket {
     sleep_deep_minutes: f64,
     sleep_light_minutes: f64,
     sleep_rem_minutes: f64,
+    sleep_awake_minutes: f64,
+    sleep_awake_count: u32,
+    sleep_breath_quality: Option<u32>,
+    sleep_bedtime: Option<i64>,
+    sleep_wakeup: Option<i64>,
+    sleep_segments: Vec<SleepSegment>,
     spo2_values: Vec<f64>,
     stress_values: Vec<f64>,
 }
@@ -333,6 +341,8 @@ impl Default for DayBucket {
             total_steps: 0,
             step_bucket_count: 0,
             step_buckets: HashMap::new(),
+            mi_steps_by_min: HashMap::new(),
+            mi_kcal_by_min: HashMap::new(),
             active_kcal: 0.0,
             hr_samples: Vec::new(),
             hc_rhr_values: Vec::new(),
@@ -343,6 +353,12 @@ impl Default for DayBucket {
             sleep_deep_minutes: 0.0,
             sleep_light_minutes: 0.0,
             sleep_rem_minutes: 0.0,
+            sleep_awake_minutes: 0.0,
+            sleep_awake_count: 0,
+            sleep_breath_quality: None,
+            sleep_bedtime: None,
+            sleep_wakeup: None,
+            sleep_segments: Vec::new(),
             spo2_values: Vec::new(),
             stress_values: Vec::new(),
         }
@@ -419,17 +435,41 @@ pub fn recompute_all_days(
                     && let Some(steps) = v.get("steps").and_then(serde_json::Value::as_u64)
                 {
                     let c = u32::try_from(steps).unwrap_or(u32::MAX);
-                    bucket.total_steps = bucket.total_steps.saturating_add(c);
-                    bucket.step_bucket_count += 1;
-                    let key = thirty_min_bucket_key(start_utc);
-                    *bucket.step_buckets.entry(key).or_insert(0) += c;
+                    let is_wearable = !rec.app_origin.contains("hlth.gen_");
+                    let min_key = start_utc.timestamp() / 60;
+                    bucket
+                        .mi_steps_by_min
+                        .entry(min_key)
+                        .and_modify(|(existing_steps, existing_wearable)| {
+                            if is_wearable && !*existing_wearable {
+                                *existing_steps = c;
+                                *existing_wearable = true;
+                            } else if is_wearable == *existing_wearable && c > *existing_steps {
+                                *existing_steps = c;
+                            }
+                        })
+                        .or_insert((c, is_wearable));
                 }
             }
             "mi_calories" => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&rec.payload_json)
                     && let Some(cal) = v.get("calories").and_then(serde_json::Value::as_f64)
                 {
-                    bucket.active_kcal += Kilocalories::new(cal).value();
+                    let kcal = Kilocalories::new(cal).value();
+                    let is_wearable = !rec.app_origin.contains("hlth.gen_");
+                    let min_key = start_utc.timestamp() / 60;
+                    bucket
+                        .mi_kcal_by_min
+                        .entry(min_key)
+                        .and_modify(|(existing_kcal, existing_wearable)| {
+                            if is_wearable && !*existing_wearable {
+                                *existing_kcal = kcal;
+                                *existing_wearable = true;
+                            } else if is_wearable == *existing_wearable && kcal > *existing_kcal {
+                                *existing_kcal = kcal;
+                            }
+                        })
+                        .or_insert((kcal, is_wearable));
                 }
             }
             "mi_heart_rate" => {
@@ -443,7 +483,7 @@ pub fn recompute_all_days(
                     });
                 }
             }
-            "mi_sleep" => {
+            "mi_sleep" | "mi_watch_night_sleep" => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&rec.payload_json) {
                     let dur = v
                         .get("duration")
@@ -461,10 +501,63 @@ pub fn recompute_all_days(
                         .get("sleep_rem_duration")
                         .and_then(serde_json::Value::as_f64)
                         .unwrap_or(0.0);
-                    bucket.sleep_minutes += dur;
-                    bucket.sleep_deep_minutes += deep;
-                    bucket.sleep_light_minutes += light;
-                    bucket.sleep_rem_minutes += rem;
+                    let awake = v
+                        .get("sleep_awake_duration")
+                        .and_then(serde_json::Value::as_f64)
+                        .unwrap_or(0.0);
+                    let awake_cnt = v
+                        .get("awake_count")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0) as u32;
+                    if dur > 0.0 {
+                        bucket.sleep_minutes += dur;
+                        bucket.sleep_deep_minutes += deep;
+                        bucket.sleep_light_minutes += light;
+                        bucket.sleep_rem_minutes += rem;
+                        bucket.sleep_awake_minutes += awake;
+                        bucket.sleep_awake_count =
+                            bucket.sleep_awake_count.saturating_add(awake_cnt);
+                    }
+                    if let Some(bq) = v.get("breath_quality").and_then(serde_json::Value::as_u64)
+                        && bq > 0
+                    {
+                        bucket.sleep_breath_quality = Some(bq as u32);
+                    }
+                    let bedtime = v
+                        .get("bedtime")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0);
+                    let wakeup = v
+                        .get("wake_up_time")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0);
+                    if bedtime > 0 && wakeup > bedtime {
+                        bucket.sleep_bedtime = Some(bedtime);
+                        bucket.sleep_wakeup = Some(wakeup);
+                        if let (Some(s_dt), Some(e_dt)) = (
+                            DateTime::<Utc>::from_timestamp(bedtime, 0),
+                            DateTime::<Utc>::from_timestamp(wakeup, 0),
+                        ) {
+                            bucket.sleep_intervals.push((s_dt, e_dt));
+                        }
+                    }
+                    if let Some(items) = v.get("items").and_then(serde_json::Value::as_array) {
+                        for seg in items {
+                            if let (Some(s), Some(e), Some(st)) = (
+                                seg.get("start_time").and_then(serde_json::Value::as_i64),
+                                seg.get("end_time").and_then(serde_json::Value::as_i64),
+                                seg.get("state").and_then(serde_json::Value::as_u64),
+                            ) && e > s
+                            {
+                                bucket.sleep_segments.push(SleepSegment {
+                                    start_ts: s,
+                                    end_ts: e,
+                                    state: st as u8,
+                                });
+                            }
+                        }
+                        bucket.sleep_segments.sort_by_key(|s| s.start_ts);
+                    }
                 }
             }
             "mi_spo2" => {
@@ -491,7 +584,17 @@ pub fn recompute_all_days(
     let mut results: Vec<DailySummary> = Vec::with_capacity(days.len());
     let mut prior_summaries: BTreeMap<LocalDate, DailySummary> = BTreeMap::new();
 
-    for (date, bucket) in days {
+    for (date, mut bucket) in days {
+        for (min_key, (steps, _)) in &bucket.mi_steps_by_min {
+            bucket.total_steps = bucket.total_steps.saturating_add(*steps);
+            bucket.step_bucket_count += 1;
+            let b30 = min_key / 30;
+            *bucket.step_buckets.entry(b30).or_insert(0) += *steps;
+        }
+        for (kcal, _) in bucket.mi_kcal_by_min.values() {
+            bucket.active_kcal += *kcal;
+        }
+
         let stream = DeduplicatedHrStream::from_samples(bucket.hr_samples);
         let hr_stats = time_weighted_hr_stats(&stream);
         let (hr_resting, hr_resting_source) = compute_hr_resting(
@@ -575,6 +678,12 @@ pub fn recompute_all_days(
             sleep_deep_minutes: bucket.sleep_deep_minutes,
             sleep_light_minutes: bucket.sleep_light_minutes,
             sleep_rem_minutes: bucket.sleep_rem_minutes,
+            sleep_awake_minutes: bucket.sleep_awake_minutes,
+            sleep_awake_count: bucket.sleep_awake_count,
+            sleep_breath_quality: bucket.sleep_breath_quality,
+            sleep_bedtime: bucket.sleep_bedtime,
+            sleep_wakeup: bucket.sleep_wakeup,
+            sleep_segments: bucket.sleep_segments,
             spo2_avg,
             spo2_min,
             stress_avg,

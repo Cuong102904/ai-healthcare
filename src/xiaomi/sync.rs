@@ -15,6 +15,8 @@ const CLOUD_KEYS: &[&str] = &[
     "calories",
     "heart_rate",
     "sleep",
+    "watch_night_sleep",
+    "watch_daytime_sleep",
     "spo2",
     "stress",
     "weight",
@@ -97,7 +99,8 @@ pub async fn sync_xiaomi_cloud(
     days: i64,
 ) -> Result<XiaomiSyncReport, XiaomiSyncError> {
     let mut session = db
-        .get_xiaomi_session()?
+        .get_xiaomi_session()
+        .await?
         .ok_or(XiaomiSyncError::NotLoggedIn)?;
 
     let client = Client::new();
@@ -136,7 +139,7 @@ pub async fn sync_xiaomi_cloud(
 
             if status == 401 || body.get("code").and_then(Value::as_i64) == Some(2) {
                 session = refresh_with_pass_token(&session).await?;
-                db.upsert_xiaomi_session(&session)?;
+                db.upsert_xiaomi_session(&session).await?;
                 let retried = signed_get(
                     &client,
                     &session,
@@ -202,8 +205,8 @@ pub async fn sync_xiaomi_cloud(
         }
     }
 
-    let records_synced = db.upsert_raw_records(&all_records)?;
-    let days_recomputed = recompute_and_store(db)?;
+    let records_synced = db.upsert_raw_records(&all_records).await?;
+    let days_recomputed = recompute_and_store(db).await?;
 
     Ok(XiaomiSyncReport {
         records_synced,
@@ -212,12 +215,12 @@ pub async fn sync_xiaomi_cloud(
     })
 }
 
-pub fn recompute_and_store(db: &Database) -> Result<usize, StorageError> {
-    let all_records = db.list_all_raw_records()?;
-    let profile = db.get_profile()?;
+pub async fn recompute_and_store(db: &Database) -> Result<usize, StorageError> {
+    let all_records = db.list_all_raw_records().await?;
+    let profile = db.get_profile().await?;
     let summaries = recompute_all_days(&all_records, &profile, LocalDate::today_vietnam());
     for s in &summaries {
-        db.upsert_daily_summary(s)?;
+        db.upsert_daily_summary(s).await?;
     }
     Ok(summaries.len())
 }
