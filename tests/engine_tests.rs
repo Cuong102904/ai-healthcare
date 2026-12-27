@@ -229,3 +229,40 @@ fn xiaomi_rc4_roundtrip_and_sleep_spo2_stress_aggregation() {
     assert_eq!(summaries[0].spo2_avg, Some(98.0));
     assert_eq!(summaries[0].stress_avg, Some(34.0));
 }
+
+#[test]
+fn inbody_scan_validation_rejects_xss_and_invalid_bounds() {
+    use ai_healthcare::domain::types::{InBodyScan, SegmentalFat, SegmentalLean};
+    let mut scan = InBodyScan {
+        test_date: "2026-12-05".to_string(),
+        weight_kg: 78.4,
+        smm_kg: 37.4,
+        body_fat_mass_kg: 13.5,
+        pbf_pct: 17.3,
+        bmi: Some(25.6),
+        ffm_kg: Some(64.9),
+        tbw_l: Some(47.2),
+        icw_l: Some(30.2),
+        ecw_l: Some(17.0),
+        ecw_ratio: Some(0.360),
+        bmr_kcal: 1771.0,
+        visceral_fat_level: Some(4),
+        whr: Some(0.85),
+        smi: Some(8.7),
+        inbody_score: Some(85),
+        target_weight_kg: Some(76.3),
+        weight_control_kg: Some(-2.1),
+        fat_control_kg: Some(-2.1),
+        muscle_control_kg: Some(0.0),
+        segmental_lean: SegmentalLean::default(),
+        segmental_fat: SegmentalFat::default(),
+    };
+    assert!(scan.validate().is_ok());
+
+    scan.test_date = "<script>alert(1)</script>".to_string();
+    assert!(scan.validate().is_err());
+
+    scan.test_date = "2026-12-05".to_string();
+    scan.weight_kg = -5.0;
+    assert!(scan.validate().is_err());
+}

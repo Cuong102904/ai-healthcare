@@ -21,6 +21,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState {
         db,
         pending_2fa: Arc::new(Mutex::new(None)),
+        ocr_semaphore: Arc::new(tokio::sync::Semaphore::new(1)),
     };
 
     let app = build_router(state);

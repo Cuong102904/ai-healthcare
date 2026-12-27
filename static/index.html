@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI-Healthcare — Biometric Telemetry</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306b6d4'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='13' font-weight='700' fill='%2307090d'%3EAIH%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -16,10 +17,11 @@
       --border: rgba(255, 255, 255, 0.07);
       --border-strong: rgba(255, 255, 255, 0.14);
       --text: #f3f6fb;
-      --muted: #8b95a7;
-      --dim: #556074;
+      --muted: #94a3b8;
+      --dim: #8b95a7;
       --green: #10b981;
       --yellow: #f59e0b;
+      --amber: #f59e0b;
       --red: #ef4444;
       --cyan: #06b6d4;
       --blue: #3b82f6;
@@ -180,7 +182,8 @@
       border-radius: 16px;
       padding: 22px;
       position: relative;
-      overflow: hidden;
+      overflow: visible;
+      min-width: 0;
     }
 
     .card-kicker {
@@ -192,6 +195,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
       margin-bottom: 16px;
     }
 
@@ -415,6 +420,49 @@
       }
     }
 
+    @media (max-width: 640px) {
+      body {
+        padding: 16px 14px 36px;
+      }
+      .hero-body {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+      }
+      .sleep-kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .sleep-metric-row {
+        grid-template-columns: 1fr auto auto;
+        row-gap: 8px;
+      }
+      .sleep-metric-row .range-track {
+        grid-column: 1 / -1;
+        order: 4;
+      }
+      button, select {
+        min-height: 44px;
+      }
+    }
+
+    .metric-big {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.85rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+
+    .metric-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    .hypnogram-wrap svg {
+      min-width: 540px;
+    }
+
     .hero-title {
       font-family: 'Space Grotesk', sans-serif;
       font-size: 1.35rem;
@@ -577,6 +625,8 @@
     .chart-box {
       height: 230px;
       position: relative;
+      min-width: 0;
+      width: 100%;
     }
 
     dialog {
@@ -675,6 +725,84 @@
       color: var(--text);
       background: transparent;
     }
+    .info-tip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      min-height: 18px;
+      padding: 0;
+      margin-left: 6px;
+      border-radius: 50%;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.68rem;
+      font-weight: 700;
+      cursor: help;
+      vertical-align: middle;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .info-tip::after {
+      content: '';
+      position: absolute;
+      inset: -13px;
+    }
+    .info-tip:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .info-tip:focus-visible {
+      border-color: var(--cyan);
+      color: var(--cyan);
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+    .global-tooltip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      max-width: 280px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #0b1220;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #e2e8f0;
+      font-size: 0.78rem;
+      font-weight: 400;
+      line-height: 1.48;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+      z-index: 9999;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.12s ease;
+    }
+    .global-tooltip.show {
+      opacity: 1;
+      visibility: visible;
+    }
+    button:focus-visible, select:focus-visible, input:focus-visible, .tab-btn:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+    .metrics-grid-sleep {
+      grid-template-columns: 2fr 1fr 1fr;
+    }
+    .seg-fat-grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      margin-bottom: 0;
+    }
+    @media (max-width: 1024px) {
+      .metrics-grid-sleep { grid-template-columns: 1fr; }
+      .seg-fat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .seg-fat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
   </style>
 </head>
 <body>
@@ -748,7 +876,7 @@
           <h1>AI-Healthcare Dashboard</h1>
           <div class="live-meta">
             <span class="dot"></span>
-            <span id="statusMsg">Biometric Telemetry • Rule-Based Engine (Phase 1)</span>
+            <span id="statusMsg">Personal Health &amp; Recovery</span>
           </div>
         </div>
       </div>
@@ -763,8 +891,9 @@
     </header>
 
     <nav class="tab-bar" role="tablist">
-      <button type="button" class="tab-btn active" id="tabBtnOverview" data-tab="overview">Overview</button>
-      <button type="button" class="tab-btn" id="tabBtnSleep" data-tab="sleep">Sleep</button>
+      <button type="button" class="tab-btn active" id="tabBtnOverview" role="tab" aria-selected="true" aria-controls="overviewTab" data-tab="overview">Overview</button>
+      <button type="button" class="tab-btn" id="tabBtnSleep" role="tab" aria-selected="false" aria-controls="sleepTab" data-tab="sleep">Sleep</button>
+      <button type="button" class="tab-btn" id="tabBtnInbody" role="tab" aria-selected="false" aria-controls="inbodyTab" data-tab="inbody">InBody &amp; Training</button>
     </nav>
 
     <div id="overviewTab">
@@ -776,14 +905,14 @@
             <span>14-Day Steps Trend</span>
             <span class="pill" id="goalPill">Goal: 8,000</span>
           </div>
-          <div class="chart-box"><canvas id="stepsChart"></canvas></div>
+          <div class="chart-box"><canvas id="stepsChart" role="img" aria-label="14-day daily steps bar chart with goal line"></canvas></div>
         </div>
         <div class="card">
           <div class="card-kicker">
             <span>14-Day Strain &amp; Resting HR</span>
-            <span class="pill">Banister TRIMP</span>
+            <span class="pill">Daily Trend</span>
           </div>
-          <div class="chart-box"><canvas id="strainChart"></canvas></div>
+          <div class="chart-box"><canvas id="strainChart" role="img" aria-label="14-day cardiovascular strain and resting heart rate dual-axis line chart"></canvas></div>
         </div>
       </section>
     </div>
@@ -795,8 +924,55 @@
           <span>14-Day Sleep Architecture</span>
           <span class="pill">Deep • REM • Light (hours)</span>
         </div>
-        <div class="chart-box"><canvas id="sleepHistoryChart"></canvas></div>
+        <div class="chart-box"><canvas id="sleepHistoryChart" role="img" aria-label="14-day stacked sleep stages bar chart with 7-hour target line"></canvas></div>
       </section>
+    </div>
+
+    <div id="inbodyTab" style="display:none;">
+      <section class="card" style="margin-bottom: 18px;">
+        <div class="card-kicker" style="margin-bottom:10px;">
+          <span>InBody 570 Scans</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="file" id="inbodyFile" accept="image/*" style="display:none;" />
+            <button type="button" class="primary" id="inbodyOcrBtn">Upload &amp; Scan InBody 570</button>
+            <button type="button" id="inbodyManualBtn">+ Manual Entry</button>
+          </div>
+        </div>
+        <div id="inbodyOcrStatus" style="font-size:0.82rem;color:var(--muted);">Upload a new InBody 570 photo anytime to add or update a scan. All scans are plotted on the trend chart below.</div>
+        <form id="inbodyForm" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));">
+            <div class="form-row"><label>Test Date &amp; Time</label><input type="datetime-local" id="ibDate" required /></div>
+            <div class="form-row"><label>Weight (kg)</label><input type="number" step="0.1" id="ibWeight" required /></div>
+            <div class="form-row"><label>SMM (kg)</label><input type="number" step="0.1" id="ibSmm" required /></div>
+            <div class="form-row"><label>Body Fat (kg)</label><input type="number" step="0.1" id="ibBfm" required /></div>
+            <div class="form-row"><label>PBF (%)</label><input type="number" step="0.1" id="ibPbf" required /></div>
+            <div class="form-row"><label>BMI</label><input type="number" step="0.1" id="ibBmi" /></div>
+            <div class="form-row"><label>FFM (kg)</label><input type="number" step="0.1" id="ibFfm" /></div>
+            <div class="form-row"><label>BMR (kcal)</label><input type="number" step="1" id="ibBmr" required /></div>
+            <div class="form-row"><label>ECW Ratio</label><input type="number" step="0.001" id="ibEcw" /></div>
+            <div class="form-row"><label>SMI (kg/m²)</label><input type="number" step="0.1" id="ibSmi" /></div>
+            <div class="form-row"><label>InBody Score</label><input type="number" id="ibScore" /></div>
+            <div class="form-row"><label>Visceral Fat</label><input type="number" id="ibVisceral" /></div>
+            <div class="form-row"><label>Right Arm Lean (kg)</label><input type="number" step="0.01" id="ibRa" /></div>
+            <div class="form-row"><label>Left Arm Lean (kg)</label><input type="number" step="0.01" id="ibLa" /></div>
+            <div class="form-row"><label>Right Leg Lean (kg)</label><input type="number" step="0.01" id="ibRl" /></div>
+            <div class="form-row"><label>Left Leg Lean (kg)</label><input type="number" step="0.01" id="ibLl" /></div>
+            <div class="form-row"><label>Right Arm Fat (kg)</label><input type="number" step="0.1" id="ibFatRa" /></div>
+            <div class="form-row"><label>Left Arm Fat (kg)</label><input type="number" step="0.1" id="ibFatLa" /></div>
+            <div class="form-row"><label>Trunk Fat (kg)</label><input type="number" step="0.1" id="ibFatTr" /></div>
+            <div class="form-row"><label>Right Leg Fat (kg)</label><input type="number" step="0.1" id="ibFatRl" /></div>
+            <div class="form-row"><label>Left Leg Fat (kg)</label><input type="number" step="0.1" id="ibFatLl" /></div>
+            <div class="form-row"><label>Target Weight</label><input type="number" step="0.1" id="ibTargetW" /></div>
+            <div class="form-row"><label>Fat Control</label><input type="number" step="0.1" id="ibFatCtrl" /></div>
+            <div class="form-row"><label>Muscle Control</label><input type="number" step="0.1" id="ibMusCtrl" /></div>
+            <div class="form-row" style="justify-content:flex-end;">
+              <button type="submit" class="primary" style="width:100%;justify-content:center;">Save &amp; Sync Profile</button>
+            </div>
+          </div>
+          <div id="ibMathBadge" style="font-size:0.78rem;color:var(--green);margin-top:10px;"></div>
+        </form>
+      </section>
+      <div id="inbodyRoot"></div>
     </div>
   </div>
 
@@ -866,8 +1042,23 @@
     </form>
   </dialog>
 
+  <dialog id="inbodyDetailDialog" style="width:min(740px, 94vw);max-height:88vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+      <div>
+        <h3 style="margin:0;">InBody 570 Full Report</h3>
+        <div id="inbodyDetailSubtitle" style="font-size:0.8rem;color:var(--muted);margin-top:2px;"></div>
+      </div>
+      <button type="button" id="closeInbodyDetail" aria-label="Close report">Close</button>
+    </div>
+    <div id="inbodyDetailBody"></div>
+  </dialog>
+
   <script>
-    let stepsChart, strainChart, sleepHistoryChart, currentProfile;
+    let stepsChart, strainChart, sleepHistoryChart, inbodyTrendChart, currentProfile, latestDaySummary, cachedInbodyScans = [], lastOcrRaw = null;
+
+    function escHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
     const CIRCUMFERENCE = 2 * Math.PI * 58;
 
     const READINESS_META = {
@@ -950,7 +1141,7 @@
         const x = padL + ((s.start_ts - minTs) / span) * plotW;
         const w = Math.max(2, ((s.end_ts - s.start_ts) / span) * plotW);
         const durMin = Math.round((s.end_ts - s.start_ts) / 60);
-        bars += `<rect x="${x.toFixed(1)}" y="${m.y}" width="${w.toFixed(1)}" height="20" rx="3" fill="${m.color}" opacity="0.92"><title>${m.label}: ${fmtClockVN(s.start_ts)}–${fmtClockVN(s.end_ts)} (${durMin}m)</title></rect>`;
+        bars += `<rect class="info-tip-svg" data-tip="${m.label}: ${fmtClockVN(s.start_ts)}–${fmtClockVN(s.end_ts)} (${durMin}m)" x="${x.toFixed(1)}" y="${m.y}" width="${w.toFixed(1)}" height="20" rx="3" fill="${m.color}" opacity="0.92" style="cursor:pointer;"><title>${m.label}: ${fmtClockVN(s.start_ts)}–${fmtClockVN(s.end_ts)} (${durMin}m)</title></rect>`;
       }
 
       let ticks = '';
@@ -958,7 +1149,7 @@
       for (let i = 0; i <= tickCount; i++) {
         const ts = Math.round(minTs + (span * i) / tickCount);
         const x = padL + (plotW * i) / tickCount;
-        ticks += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#64748b" font-size="10">${fmtClockVN(ts)}</text>`;
+        ticks += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#94a3b8" font-size="10">${fmtClockVN(ts)}</text>`;
       }
 
       return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">${grid}${bars}${ticks}</svg>`;
@@ -1110,6 +1301,61 @@
       return `<span class="status-chip ${cls}">${status}</span>`;
     }
 
+    function infoTip(text) {
+      return `<button type="button" class="info-tip" aria-label="Metric explanation" data-tip="${escHtml(text)}">?</button>`;
+    }
+
+    (function initGlobalTooltip() {
+      const tipEl = document.createElement('div');
+      tipEl.id = 'globalTooltip';
+      tipEl.className = 'global-tooltip';
+      document.body.appendChild(tipEl);
+
+      function showTip(target) {
+        const text = target.getAttribute('data-tip');
+        if (!text) return;
+        tipEl.textContent = text;
+        tipEl.classList.add('show');
+        const rect = target.getBoundingClientRect();
+        const tipRect = tipEl.getBoundingClientRect();
+        let left = rect.left + rect.width / 2 - tipRect.width / 2;
+        left = Math.max(12, Math.min(left, window.innerWidth - tipRect.width - 12));
+        let top = rect.top - tipRect.height - 10;
+        if (top < 12) top = rect.bottom + 10;
+        tipEl.style.left = `${Math.round(left)}px`;
+        tipEl.style.top = `${Math.round(top)}px`;
+      }
+
+      function hideTip() {
+        tipEl.classList.remove('show');
+      }
+
+      document.addEventListener('mouseover', e => {
+        const t = e.target.closest('.info-tip, .info-tip-svg');
+        if (t) showTip(t);
+      });
+      document.addEventListener('mouseout', e => {
+        if (e.target.closest('.info-tip, .info-tip-svg')) hideTip();
+      });
+      document.addEventListener('focusin', e => {
+        const t = e.target.closest('.info-tip');
+        if (t) showTip(t);
+      });
+      document.addEventListener('focusout', e => {
+        if (e.target.closest('.info-tip')) hideTip();
+      });
+    })();
+
+    function fmtStrainLevel(lvl) {
+      if (!lvl) return 'Rest';
+      return String(lvl).replace(/([a-z])([A-Z])/g, '$1 $2');
+    }
+
+    function fmtStepTier(tier) {
+      if (!tier) return '';
+      return String(tier).replace(/([a-z])([A-Z])/g, '$1 $2');
+    }
+
     function renderSleepTab(day, history) {
       const root = document.getElementById('sleepRoot');
       if (!day) {
@@ -1117,33 +1363,68 @@
         return;
       }
       const total = day.sleep_minutes || 0;
+      const awake = day.sleep_awake_minutes || 0;
+      const timeInBed = total + awake;
+      const efficiency = timeInBed > 0 ? Math.round((total / timeInBed) * 100) : null;
       const deepPct = total > 0 ? Math.round((day.sleep_deep_minutes / total) * 100) : 0;
       const remPct = total > 0 ? Math.round((day.sleep_rem_minutes / total) * 100) : 0;
       const lightPct = total > 0 ? Math.round((day.sleep_light_minutes / total) * 100) : 0;
       const ev = evaluateSleep(day);
 
+      const recentWithSleep = (history || []).slice(-7).filter(d => (d.sleep_minutes || 0) > 0);
+      const sleepDebtMin = recentWithSleep.reduce((acc, d) => acc + Math.max(0, 450 - (d.sleep_minutes || 0)), 0);
+      const bedtimesRel = recentWithSleep
+        .map(d => {
+          if (!d.sleep_bedtime) return null;
+          const dt = new Date((d.sleep_bedtime + 7 * 3600) * 1000);
+          const mins = dt.getUTCHours() * 60 + dt.getUTCMinutes();
+          return mins < 720 ? mins + 1440 : mins;
+        })
+        .filter(v => v !== null);
+      let consistencyText = '--';
+      if (bedtimesRel.length >= 2) {
+        const mean = bedtimesRel.reduce((a, b) => a + b, 0) / bedtimesRel.length;
+        const avgDev = Math.round(bedtimesRel.reduce((a, b) => a + Math.abs(b - mean), 0) / bedtimesRel.length);
+        consistencyText = `±${avgDev}m`;
+      }
+
+      const effStatus = efficiency === null ? 'Low' : efficiency >= 85 ? 'Normal' : 'Low';
+
       const evalSection = ev ? `
         <section class="sleep-eval-grid">
           <div class="card">
             <div class="card-kicker">
-              <span>Sleep Score</span>
-              <span class="pill">${day.date} • Rule-Based</span>
+              <span>Measured Sleep Summary ${infoTip('All values below are measured directly by your wearable without any arbitrary 0–100 score weighting.')}</span>
+              <span class="pill">${day.date}</span>
             </div>
-            <div class="hero-body">
-              ${ringSvg(ev.score, ev.color, `${ev.score}`, ev.tier)}
-              <div class="hero-details">
-                <div class="hero-title" style="color:${ev.color}">${ev.tier} Sleep</div>
-                <ul class="reason-list">
-                  ${ev.notes.map(n => `<li>${n}</li>`).join('')}
-                </ul>
+            <div class="mini-stats" style="margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr));">
+              <div class="mini-box">
+                <div class="mini-label">Total Sleep ${infoTip('Actual time spent asleep, excluding awake periods.')}</div>
+                <div class="mini-val" style="color:var(--text)">${fmtHM(total)}</div>
               </div>
+              <div class="mini-box">
+                <div class="mini-label">Efficiency ${infoTip('Percentage of time in bed actually spent asleep. Clinical healthy target is 85% or higher.')}</div>
+                <div class="mini-val" style="color:${efficiency !== null && efficiency >= 85 ? 'var(--green)' : 'var(--amber)'}">${efficiency !== null ? efficiency + '%' : '--'}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">7d Sleep Debt ${infoTip('Cumulative sleep shortfall over the past 7 nights compared to a 7.5-hour baseline.')}</div>
+                <div class="mini-val" style="color:${sleepDebtMin > 120 ? 'var(--amber)' : 'var(--cyan)'}">${fmtHM(sleepDebtMin)}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Consistency ${infoTip('Average bedtime variation across recent nights. Smaller variation keeps your circadian rhythm stable.')}</div>
+                <div class="mini-val">${consistencyText}</div>
+              </div>
+            </div>
+            <div style="font-size:0.8rem;color:var(--muted);margin-top:14px;">
+              Window: <b style="color:var(--text)">${fmtClockVN(day.sleep_bedtime)} → ${fmtClockVN(day.sleep_wakeup)}</b>
+              ${day.sleep_breath_quality ? ` • Breath Quality: <b style="color:var(--text)">${day.sleep_breath_quality}/100</b>` : ''}
             </div>
           </div>
 
           <div class="card">
             <div class="card-kicker">
-              <span>Sleep Metrics vs Reference</span>
-              <span class="pill">Mi Fitness Style</span>
+              <span>Sleep Stages vs Reference ${infoTip('Compares your measured sleep stages against adult reference ranges from the National Sleep Foundation.')}</span>
+              <span class="pill">NSF Reference</span>
             </div>
             <div class="sleep-metric-row">
               <span>Total Duration<br><small style="color:var(--dim)">Ref 7h–9h</small></span>
@@ -1152,10 +1433,10 @@
               ${statusChipHtml(ev.durStatus)}
             </div>
             <div class="sleep-metric-row">
-              <span>Bedtime<br><small style="color:var(--dim)">Ref 22:00–23:30</small></span>
-              ${rangeBarHtml(ev.bedRelH ?? 5, 3, 9.5, 4, 5.5, ev.bedStatus)}
-              <strong style="text-align:right">${fmtClockVN(day.sleep_bedtime)}</strong>
-              ${statusChipHtml(ev.bedStatus)}
+              <span>Efficiency<br><small style="color:var(--dim)">Ref ≥ 85%</small></span>
+              ${rangeBarHtml(efficiency ?? 0, 50, 100, 85, 100, effStatus)}
+              <strong style="text-align:right">${efficiency !== null ? efficiency + '%' : '--'}</strong>
+              ${statusChipHtml(effStatus)}
             </div>
             <div class="sleep-metric-row">
               <span>Deep Sleep<br><small style="color:var(--dim)">Ref 15–25%</small></span>
@@ -1181,52 +1462,22 @@
               <strong style="text-align:right">${day.sleep_awake_count || 0}x (${Math.round(day.sleep_awake_minutes || 0)}m)</strong>
               ${statusChipHtml(ev.awakeStatus)}
             </div>
-            ${day.sleep_breath_quality ? `
-            <div class="sleep-metric-row">
-              <span>Breath Quality<br><small style="color:var(--dim)">Ref ≥ 90</small></span>
-              ${rangeBarHtml(day.sleep_breath_quality, 60, 100, 90, 100, day.sleep_breath_quality >= 90 ? 'Normal' : 'Low')}
-              <strong style="text-align:right">${day.sleep_breath_quality}/100</strong>
-              ${statusChipHtml(day.sleep_breath_quality >= 90 ? 'Normal' : 'Low')}
-            </div>` : ''}
           </div>
         </section>
       ` : '';
 
       root.innerHTML = `
         ${evalSection}
-        <section class="sleep-kpi-grid">
-          <div class="card">
-            <div class="card-kicker"><span>Total Sleep</span><span class="pill">${day.date}</span></div>
-            <div class="metric-big">${fmtHM(total)}</div>
-            <div class="metric-sub">${fmtClockVN(day.sleep_bedtime)} → ${fmtClockVN(day.sleep_wakeup)}</div>
-          </div>
-          <div class="card">
-            <div class="card-kicker"><span>Deep Sleep</span><span class="pill" style="color:#a855f7;">${deepPct}%</span></div>
-            <div class="metric-big" style="color:#a855f7;">${fmtHM(day.sleep_deep_minutes)}</div>
-            <div class="metric-sub">Target 15–25% • Physical repair</div>
-          </div>
-          <div class="card">
-            <div class="card-kicker"><span>REM Sleep</span><span class="pill" style="color:#38bdf8;">${remPct}%</span></div>
-            <div class="metric-big" style="color:#38bdf8;">${fmtHM(day.sleep_rem_minutes)}</div>
-            <div class="metric-sub">Target 20–25% • Memory &amp; CNS</div>
-          </div>
-          <div class="card">
-            <div class="card-kicker"><span>Light / Breath</span><span class="pill">${lightPct}% Light</span></div>
-            <div class="metric-big">${fmtHM(day.sleep_light_minutes)}</div>
-            <div class="metric-sub">Awake ${Math.round(day.sleep_awake_minutes || 0)}m${day.sleep_breath_quality ? ` • Breath ${day.sleep_breath_quality}/100` : ''}</div>
-          </div>
-        </section>
-
-        <section class="card">
+        <section class="card" style="margin-top:18px;">
           <div class="card-kicker">
-            <span>Sleep Hypnogram (${day.date})</span>
-            <span class="pill">${(day.sleep_segments || []).length} stage segments</span>
+            <span>Sleep Timeline (${day.date}) ${infoTip('Shows when you transitioned between Awake, REM, Light, and Deep sleep from bedtime to wake-up.')}</span>
+            <span class="pill">${fmtClockVN(day.sleep_bedtime)} → ${fmtClockVN(day.sleep_wakeup)}</span>
           </div>
           <div class="hypnogram-wrap">${renderHypnogramSvg(day)}</div>
           <div class="sleep-legend">
-            <span><i class="sleep-swatch" style="background:#a855f7;"></i>Deep (${Math.round(day.sleep_deep_minutes || 0)}m)</span>
-            <span><i class="sleep-swatch" style="background:#6366f1;"></i>Light (${Math.round(day.sleep_light_minutes || 0)}m)</span>
-            <span><i class="sleep-swatch" style="background:#38bdf8;"></i>REM (${Math.round(day.sleep_rem_minutes || 0)}m)</span>
+            <span><i class="sleep-swatch" style="background:#a855f7;"></i>Deep ${deepPct}% (${Math.round(day.sleep_deep_minutes || 0)}m)</span>
+            <span><i class="sleep-swatch" style="background:#6366f1;"></i>Light ${lightPct}% (${Math.round(day.sleep_light_minutes || 0)}m)</span>
+            <span><i class="sleep-swatch" style="background:#38bdf8;"></i>REM ${remPct}% (${Math.round(day.sleep_rem_minutes || 0)}m)</span>
             <span><i class="sleep-swatch" style="background:#f59e0b;"></i>Awake (${Math.round(day.sleep_awake_minutes || 0)}m)</span>
           </div>
         </section>
@@ -1246,6 +1497,16 @@
             { label: 'Deep (h)', data: deepHrs, backgroundColor: '#a855f7', borderRadius: 3 },
             { label: 'REM (h)', data: remHrs, backgroundColor: '#38bdf8', borderRadius: 3 },
             { label: 'Light (h)', data: lightHrs, backgroundColor: '#6366f1', borderRadius: 3 },
+            {
+              label: '7h Target',
+              type: 'line',
+              data: labels.map(() => 7),
+              borderColor: 'rgba(16, 185, 129, 0.7)',
+              borderDash: [5, 5],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: false,
+            },
           ],
         },
         options: {
@@ -1268,12 +1529,448 @@
 
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
         btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
         const tab = btn.dataset.tab;
         document.getElementById('overviewTab').style.display = tab === 'overview' ? 'block' : 'none';
         document.getElementById('sleepTab').style.display = tab === 'sleep' ? 'block' : 'none';
+        document.getElementById('inbodyTab').style.display = tab === 'inbody' ? 'block' : 'none';
+        if (tab === 'sleep' && sleepHistoryChart) {
+          requestAnimationFrame(() => {
+            sleepHistoryChart.resize();
+            sleepHistoryChart.update('none');
+          });
+        }
+        if (tab === 'inbody') loadInbodyScans();
       });
+    });
+
+    async function loadInbodyScans() {
+      const res = await fetch('/api/inbody');
+      const data = await res.json();
+      cachedInbodyScans = data.scans || [];
+      renderInbodyTab(cachedInbodyScans, latestDaySummary);
+    }
+
+    function renderInbodyTab(scans, day) {
+      const root = document.getElementById('inbodyRoot');
+      if (!scans.length) {
+        root.innerHTML = `<div class="card"><div style="color:var(--muted);font-size:0.86rem;">No InBody 570 scans saved yet. Upload a sheet above or use Manual Entry to unlock unified Cunningham BMR, ECW recovery, and training recommendations.</div></div>`;
+        return;
+      }
+      const s = scans[0];
+      const activeKcal = day ? Math.round(day.active_kcal || 0) : 0;
+      const partialTag = day && day.is_partial_day ? ' (partial day)' : '';
+      const unifiedTdee = Math.round(s.bmr_kcal + activeKcal);
+      const ecwStatus = !s.ecw_ratio ? 'N/A' : s.ecw_ratio <= 0.390 && s.ecw_ratio >= 0.360 ? 'Normal' : s.ecw_ratio > 0.390 ? 'High (Inflammation/Fatigue)' : 'Low (<0.360)';
+      const leanPbfLimit = currentProfile && currentProfile.sex === 'female' ? 28 : 20;
+      const bodyClass = (s.bmi >= 25 && s.pbf_pct < leanPbfLimit && (s.smi || 0) >= 8.0)
+        ? 'Muscular / Athletic (BMI overstates fat)'
+        : s.pbf_pct < leanPbfLimit ? 'Healthy / Lean' : 'Fat Loss Priority';
+
+      const seg = s.segmental_lean || {};
+      const armDiff = (seg.right_arm_kg && seg.left_arm_kg) ? Math.abs(seg.right_arm_kg - seg.left_arm_kg) / Math.max(seg.right_arm_kg, seg.left_arm_kg) * 100 : null;
+      const legDiff = (seg.right_leg_kg && seg.left_leg_kg) ? Math.abs(seg.right_leg_kg - seg.left_leg_kg) / Math.max(seg.right_leg_kg, seg.left_leg_kg) * 100 : null;
+
+      const trainingNotes = [];
+      if ((s.fat_control_kg || 0) < -0.5 && (s.muscle_control_kg || 0) >= -0.2) {
+        trainingNotes.push(`Lean Cut / Recomp: target ~${Math.max(1500, unifiedTdee - 300)} kcal/day (${Math.round(s.weight_kg * 2.0)}g protein/day) to shed ${Math.abs(s.fat_control_kg)} kg fat while preserving ${s.smm_kg} kg SMM.`);
+      } else if ((s.muscle_control_kg || 0) > 0.5) {
+        trainingNotes.push(`Lean Bulk: target ~${unifiedTdee + 250} kcal/day with progressive overload.`);
+      } else {
+        trainingNotes.push(`Maintenance: target ~${unifiedTdee} kcal/day (${Math.round(s.weight_kg * 1.8)}g protein/day).`);
+      }
+      if (armDiff !== null) {
+        trainingNotes.push(`Upper Symmetry (RA ${seg.right_arm_kg} vs LA ${seg.left_arm_kg} kg): ${armDiff.toFixed(1)}% diff — ${armDiff < 5 ? 'Balanced' : 'Add unilateral dumbbell work'}.`);
+      }
+      if (legDiff !== null) {
+        trainingNotes.push(`Lower Symmetry (RL ${seg.right_leg_kg} vs LL ${seg.left_leg_kg} kg): ${legDiff.toFixed(1)}% diff — ${legDiff < 5 ? 'Balanced' : 'Add Bulgarian split squats / single-leg press'}.`);
+      }
+      if (s.ecw_ratio && s.ecw_ratio > 0.390) {
+        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is elevated (>0.390): prioritize deload, sleep, and electrolytes.`);
+      } else if (s.ecw_ratio && s.ecw_ratio < 0.360) {
+        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is below 0.360: monitor hydration and sodium intake.`);
+      } else if (s.ecw_ratio) {
+        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is optimal (0.360–0.390): good cellular hydration & low systemic inflammation.`);
+      }
+
+      const historyRows = scans.map((row, idx) => {
+        const prev = scans[idx + 1];
+        const wDelta = prev ? (row.weight_kg - prev.weight_kg).toFixed(1) : null;
+        const smmDelta = prev ? (row.smm_kg - prev.smm_kg).toFixed(1) : null;
+        const pbfDelta = prev ? (row.pbf_pct - prev.pbf_pct).toFixed(1) : null;
+        const fmtD = v => v === null ? '' : ` <small style="color:${Number(v) >= 0 ? 'var(--cyan)' : 'var(--green)'}">(${Number(v) > 0 ? '+' : ''}${v})</small>`;
+        return `
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+          <td style="padding:8px 6px;">${escHtml(row.test_date.replace('T', ' '))}</td>
+          <td style="padding:8px 6px;text-align:right;">${row.weight_kg} kg${fmtD(wDelta)}</td>
+          <td style="padding:8px 6px;text-align:right;">${row.smm_kg} kg${fmtD(smmDelta)}</td>
+          <td style="padding:8px 6px;text-align:right;">${row.pbf_pct}%${fmtD(pbfDelta)}</td>
+          <td style="padding:8px 6px;text-align:right;">${Math.round(row.bmr_kcal)}</td>
+          <td style="padding:8px 6px;text-align:right;">${row.ecw_ratio ? row.ecw_ratio.toFixed(3) : '—'}</td>
+          <td style="padding:8px 6px;text-align:right;">${row.inbody_score ?? '—'}</td>
+          <td style="padding:8px 6px;text-align:right;white-space:nowrap;">
+            <button type="button" class="link-btn" onclick="viewInbodyScan('${escHtml(row.test_date)}')" style="margin-right:10px;">View</button>
+            <button type="button" class="link-btn" onclick="editInbodyScan('${escHtml(row.test_date)}')">Edit</button>
+          </td>
+        </tr>`;
+      }).join('');
+
+      const sf = s.segmental_fat || {};
+      const segFatHtml = (sf.trunk_kg || sf.right_arm_kg || sf.right_leg_kg) ? `
+        <section class="card" style="margin-bottom:18px;">
+          <div class="card-kicker">
+            <span>Segmental Fat Analysis (kg &amp; % of normal) <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Shows how body fat is distributed across your arms, trunk, and legs. 100% is the standard reference for your height; values above 120% (highlighted in amber) indicate excess fat stored in that region.">?</button></span>
+            <span class="pill">Total Fat ${s.body_fat_mass_kg} kg (${s.pbf_pct}%)</span>
+          </div>
+          <div class="sleep-kpi-grid seg-fat-grid">
+            <div><div style="color:var(--muted);font-size:0.76rem;">Right Arm</div><strong>${sf.right_arm_kg ?? '—'} kg</strong><div style="font-size:0.78rem;color:var(--cyan);">${sf.right_arm_pct ? sf.right_arm_pct + '%' : '—'}</div></div>
+            <div><div style="color:var(--muted);font-size:0.76rem;">Left Arm</div><strong>${sf.left_arm_kg ?? '—'} kg</strong><div style="font-size:0.78rem;color:var(--cyan);">${sf.left_arm_pct ? sf.left_arm_pct + '%' : '—'}</div></div>
+            <div><div style="color:var(--muted);font-size:0.76rem;">Trunk</div><strong style="color:${(sf.trunk_pct || 0) > 120 ? 'var(--amber)' : 'var(--text)'};">${sf.trunk_kg ?? '—'} kg</strong><div style="font-size:0.78rem;color:${(sf.trunk_pct || 0) > 120 ? 'var(--amber)' : 'var(--cyan)'};">${sf.trunk_pct ? sf.trunk_pct + '%' : '—'}</div></div>
+            <div><div style="color:var(--muted);font-size:0.76rem;">Right Leg</div><strong>${sf.right_leg_kg ?? '—'} kg</strong><div style="font-size:0.78rem;color:var(--cyan);">${sf.right_leg_pct ? sf.right_leg_pct + '%' : '—'}</div></div>
+            <div><div style="color:var(--muted);font-size:0.76rem;">Left Leg</div><strong>${sf.left_leg_kg ?? '—'} kg</strong><div style="font-size:0.78rem;color:var(--cyan);">${sf.left_leg_pct ? sf.left_leg_pct + '%' : '—'}</div></div>
+          </div>
+        </section>
+      ` : '';
+
+      root.innerHTML = `
+        <section class="sleep-kpi-grid">
+          <div class="card">
+            <div class="card-kicker"><span>InBody Score <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Overall body composition score from InBody 570 based on muscle mass and body fat balance. 70–79 is average, 80–89 is athletic/strong, and 90+ is very muscular.">?</button></span><button type="button" class="link-btn" onclick="viewInbodyScan('${escHtml(s.test_date)}')">Full Report →</button></div>
+            <div class="metric-big" style="color:var(--cyan);">${s.inbody_score ?? '—'}<span style="font-size:1rem;color:var(--muted);">/100</span></div>
+            <div class="metric-sub">${escHtml(bodyClass)}</div>
+          </div>
+          <div class="card">
+            <div class="card-kicker"><span>Daily Burn (TDEE) <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Total Daily Energy Expenditure = InBody Basal Metabolic Rate (calories burned at rest from your lean mass) + active calories tracked by your Xiaomi watch.">?</button></span><span class="pill">BMR + Active</span></div>
+            <div class="metric-big">${unifiedTdee} <span style="font-size:0.9rem;color:var(--muted);">kcal</span></div>
+            <div class="metric-sub">BMR ${Math.round(s.bmr_kcal)} + Active ${activeKcal} kcal${partialTag}</div>
+          </div>
+          <div class="card">
+            <div class="card-kicker"><span>Muscle &amp; Body Fat <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="SMM (Skeletal Muscle Mass) is the weight of muscle you can build through training. PBF (Percent Body Fat) is the share of your total weight that is fat (healthy male: 10–20%, female: 18–28%). SMI is muscle mass relative to height.">?</button></span><span class="pill">SMI ${s.smi ?? '—'}</span></div>
+            <div class="metric-big">${s.smm_kg}kg <span style="font-size:1rem;color:var(--muted);">/ ${s.pbf_pct}%</span></div>
+            <div class="metric-sub">Weight ${s.weight_kg}kg • Fat ${s.body_fat_mass_kg}kg</div>
+          </div>
+          <div class="card">
+            <div class="card-kicker"><span>ECW Ratio <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Extracellular Water Ratio measures fluid outside vs. inside your cells. 0.360–0.390 is optimal. Above 0.390 can signal muscle inflammation, water retention, or overtraining fatigue.">?</button></span><span class="pill">${escHtml(ecwStatus)}</span></div>
+            <div class="metric-big">${s.ecw_ratio ? s.ecw_ratio.toFixed(3) : '—'}</div>
+            <div class="metric-sub">Ref 0.360–0.390 • Visceral Lvl ${s.visceral_fat_level ?? '—'}</div>
+          </div>
+        </section>
+
+        <section class="charts-grid" style="margin-bottom:18px;">
+          <div class="card">
+            <div class="card-kicker">
+              <span>${scans.length >= 2 ? `Body Composition Trend (${scans.length} scans)` : 'Current vs Target Composition'} <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Tracks 3 key metrics over time: Weight (total body weight in kg), SMM (Skeletal Muscle Mass in kg — higher is stronger), and PBF% (Percent Body Fat — lower means leaner). Ideal recomposition: SMM holds or rises while PBF% drops.">?</button></span>
+              <span class="pill">${scans.length >= 2 ? 'Weight • Muscle • Fat%' : 'Add 2nd scan for trend'}</span>
+            </div>
+            ${scans.length >= 2 ? '<div class="chart-box"><canvas id="inbodyTrendChart" role="img" aria-label="Body composition trend line chart for weight, skeletal muscle mass, and body fat percentage"></canvas></div>' : `
+            <div class="mini-stats" style="margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr));">
+              <div class="mini-box"><div class="mini-label">Current Weight</div><div class="mini-val">${s.weight_kg} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Target Weight</div><div class="mini-val" style="color:var(--cyan)">${s.target_weight_kg ?? '—'} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Fat Control</div><div class="mini-val" style="color:var(--amber)">${s.fat_control_kg ?? 0} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Muscle Control</div><div class="mini-val" style="color:var(--green)">${s.muscle_control_kg ?? 0} kg</div></div>
+            </div>`}
+          </div>
+          <div class="card">
+            <div class="card-kicker">
+              <span>Recovery &amp; Training Direction <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Rule-based recommendations derived from your latest InBody fat/muscle control targets, left-right limb symmetry, and ECW hydration ratio.">?</button></span>
+              <span class="pill">Rule-Based</span>
+            </div>
+            <ul class="reason-list">
+              ${trainingNotes.map(n => `<li>${escHtml(n)}</li>`).join('')}
+            </ul>
+          </div>
+        </section>
+
+        ${segFatHtml}
+
+        <section class="card">
+          <div class="card-kicker">
+            <span>Saved InBody Scans (${scans.length})</span>
+            <span class="pill">Click View for full sheet</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:0.84rem;color:var(--text);">
+              <thead>
+                <tr style="color:var(--muted);border-bottom:1px solid var(--border);text-align:right;">
+                  <th style="text-align:left;padding:8px 6px;">Date</th>
+                  <th style="padding:8px 6px;">Weight</th>
+                  <th style="padding:8px 6px;">SMM</th>
+                  <th style="padding:8px 6px;">PBF</th>
+                  <th style="padding:8px 6px;">BMR</th>
+                  <th style="padding:8px 6px;">ECW</th>
+                  <th style="padding:8px 6px;">Score</th>
+                  <th style="padding:8px 6px;">Action</th>
+                </tr>
+              </thead>
+              <tbody>${historyRows}</tbody>
+            </table>
+          </div>
+        </section>
+      `;
+
+      const chrono = [...scans].reverse();
+      if (inbodyTrendChart) { inbodyTrendChart.destroy(); inbodyTrendChart = null; }
+      const ibCanvas = document.getElementById('inbodyTrendChart');
+      if (ibCanvas && scans.length >= 2) {
+        inbodyTrendChart = new Chart(ibCanvas, {
+        type: 'line',
+        data: {
+          labels: chrono.map(r => r.test_date.replace('T', ' ').slice(5, 16)),
+          datasets: [
+            { label: 'Weight (kg)', data: chrono.map(r => r.weight_kg), borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.12)', tension: 0.3, yAxisID: 'y' },
+            { label: 'Muscle — SMM (kg)', data: chrono.map(r => r.smm_kg), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.12)', tension: 0.3, yAxisID: 'y' },
+            { label: 'Body Fat — PBF (%)', data: chrono.map(r => r.pbf_pct), borderColor: '#f59e0b', borderDash: [4, 4], tension: 0.3, yAxisID: 'y1' },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 11 } }, grid: { display: false } },
+            y: { position: 'left', ticks: { color: '#94a3b8', font: { size: 11 }, callback: v => `${v}kg` }, grid: { color: 'rgba(255,255,255,0.05)' } },
+            y1: { position: 'right', title: { display: true, text: 'Body Fat %', color: '#f59e0b', font: { size: 10 } }, ticks: { color: '#f59e0b', font: { size: 11 }, callback: v => `${v}%` }, grid: { display: false } },
+          },
+          plugins: {
+            legend: { labels: { color: '#94a3b8', font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const v = ctx.parsed.y;
+                  if (ctx.datasetIndex === 0) return `Total Weight: ${v} kg`;
+                  if (ctx.datasetIndex === 1) return `Skeletal Muscle Mass (SMM): ${v} kg`;
+                  return `Percent Body Fat (PBF): ${v}%`;
+                },
+              },
+            },
+          },
+        },
+      });
+      }
+    }
+
+    window.viewInbodyScan = (dateStr) => {
+      const s = cachedInbodyScans.find(x => x.test_date === dateStr);
+      if (!s) return;
+      const seg = s.segmental_lean || {};
+      const sf = s.segmental_fat || {};
+      const ecwStatus = !s.ecw_ratio ? 'N/A' : s.ecw_ratio <= 0.390 && s.ecw_ratio >= 0.360 ? 'Normal (0.360–0.390)' : s.ecw_ratio > 0.390 ? 'Elevated (>0.390)' : 'Low (<0.360)';
+      document.getElementById('inbodyDetailSubtitle').textContent = `Scan Date: ${s.test_date.replace('T', ' ')} • InBody Score: ${s.inbody_score ?? '—'}/100`;
+      document.getElementById('inbodyDetailBody').innerHTML = `
+        <div style="display:grid;gap:14px;">
+          <div>
+            <div class="card-kicker" style="margin-bottom:8px;"><span>Body Composition</span></div>
+            <div class="mini-stats" style="grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));margin-top:0;">
+              <div class="mini-box"><div class="mini-label">Weight</div><div class="mini-val">${s.weight_kg} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Muscle Mass (SMM)</div><div class="mini-val" style="color:var(--green)">${s.smm_kg} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Body Fat Mass</div><div class="mini-val" style="color:var(--amber)">${s.body_fat_mass_kg} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Percent Body Fat (PBF)</div><div class="mini-val" style="color:var(--amber)">${s.pbf_pct}%</div></div>
+              <div class="mini-box"><div class="mini-label">Fat-Free Mass (FFM)</div><div class="mini-val">${s.ffm_kg} kg</div></div>
+              <div class="mini-box"><div class="mini-label">BMI</div><div class="mini-val">${s.bmi}</div></div>
+              <div class="mini-box"><div class="mini-label">Muscle Index (SMI)</div><div class="mini-val">${s.smi ?? '—'} kg/m²</div></div>
+              <div class="mini-box"><div class="mini-label">InBody Score</div><div class="mini-val" style="color:var(--cyan)">${s.inbody_score ?? '—'}/100</div></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="card-kicker" style="margin-bottom:8px;"><span>Metabolism, Recovery &amp; Targets</span></div>
+            <div class="mini-stats" style="grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));margin-top:0;">
+              <div class="mini-box"><div class="mini-label">Basal Metabolic Rate</div><div class="mini-val">${Math.round(s.bmr_kcal)} kcal</div></div>
+              <div class="mini-box"><div class="mini-label">ECW Ratio</div><div class="mini-val">${s.ecw_ratio ? s.ecw_ratio.toFixed(3) : '—'}</div><div style="font-size:0.72rem;color:var(--muted);">${escHtml(ecwStatus)}</div></div>
+              <div class="mini-box"><div class="mini-label">Visceral Fat Level</div><div class="mini-val">${s.visceral_fat_level ?? '—'}</div><div style="font-size:0.72rem;color:var(--muted);">Normal: 1–9</div></div>
+              <div class="mini-box"><div class="mini-label">Target Weight</div><div class="mini-val" style="color:var(--cyan)">${s.target_weight_kg ?? '—'} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Fat Control</div><div class="mini-val">${s.fat_control_kg ?? '—'} kg</div></div>
+              <div class="mini-box"><div class="mini-label">Muscle Control</div><div class="mini-val">${s.muscle_control_kg ?? '—'} kg</div></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="card-kicker" style="margin-bottom:8px;"><span>Segmental Lean Muscle &amp; Fat</span></div>
+            <div style="overflow-x:auto;">
+              <table style="width:100%;border-collapse:collapse;font-size:0.84rem;color:var(--text);">
+                <thead>
+                  <tr style="color:var(--muted);border-bottom:1px solid var(--border);text-align:right;">
+                    <th style="text-align:left;padding:6px;">Segment</th>
+                    <th style="padding:6px;">Lean Mass (kg)</th>
+                    <th style="padding:6px;">Fat Mass (kg)</th>
+                    <th style="padding:6px;">Fat % of Normal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style="border-bottom:1px solid rgba(255,255,255,0.06);"><td style="padding:6px;">Right Arm</td><td style="text-align:right;padding:6px;">${seg.right_arm_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.right_arm_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.right_arm_pct ? sf.right_arm_pct + '%' : '—'}</td></tr>
+                  <tr style="border-bottom:1px solid rgba(255,255,255,0.06);"><td style="padding:6px;">Left Arm</td><td style="text-align:right;padding:6px;">${seg.left_arm_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.left_arm_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.left_arm_pct ? sf.left_arm_pct + '%' : '—'}</td></tr>
+                  <tr style="border-bottom:1px solid rgba(255,255,255,0.06);"><td style="padding:6px;">Trunk</td><td style="text-align:right;padding:6px;">${seg.trunk_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.trunk_kg ?? '—'}</td><td style="text-align:right;padding:6px;color:${(sf.trunk_pct || 0) > 120 ? 'var(--amber)' : 'inherit'};">${sf.trunk_pct ? sf.trunk_pct + '%' : '—'}</td></tr>
+                  <tr style="border-bottom:1px solid rgba(255,255,255,0.06);"><td style="padding:6px;">Right Leg</td><td style="text-align:right;padding:6px;">${seg.right_leg_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.right_leg_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.right_leg_pct ? sf.right_leg_pct + '%' : '—'}</td></tr>
+                  <tr><td style="padding:6px;">Left Leg</td><td style="text-align:right;padding:6px;">${seg.left_leg_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.left_leg_kg ?? '—'}</td><td style="text-align:right;padding:6px;">${sf.left_leg_pct ? sf.left_leg_pct + '%' : '—'}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="controls" style="justify-content:flex-end;margin-top:6px;">
+            <button type="button" onclick="document.getElementById('inbodyDetailDialog').close(); editInbodyScan('${escHtml(s.test_date)}');">Edit This Scan</button>
+            <button type="button" class="primary" onclick="document.getElementById('inbodyDetailDialog').close();">Done</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('inbodyDetailDialog').showModal();
+    };
+    document.getElementById('closeInbodyDetail').addEventListener('click', () => {
+      document.getElementById('inbodyDetailDialog').close();
+    });
+
+    function populateInbodyForm(d) {
+      lastOcrRaw = d;
+      document.getElementById('inbodyForm').style.display = 'block';
+      const rawDate = d.test_date || new Date().toISOString().slice(0, 16);
+      document.getElementById('ibDate').value = rawDate.length === 10 ? `${rawDate}T08:00` : rawDate.replace(' ', 'T').slice(0, 16);
+      document.getElementById('ibWeight').value = d.weight_kg ?? '';
+      document.getElementById('ibSmm').value = d.smm_kg ?? '';
+      document.getElementById('ibBfm').value = d.body_fat_mass_kg ?? '';
+      document.getElementById('ibPbf').value = d.pbf_pct ?? '';
+      document.getElementById('ibBmi').value = d.bmi ?? '';
+      document.getElementById('ibFfm').value = d.ffm_kg ?? '';
+      document.getElementById('ibBmr').value = d.bmr_kcal ?? '';
+      document.getElementById('ibEcw').value = d.ecw_ratio ?? '';
+      document.getElementById('ibSmi').value = d.smi ?? '';
+      document.getElementById('ibScore').value = d.inbody_score ?? '';
+      document.getElementById('ibVisceral').value = d.visceral_fat_level ?? '';
+      document.getElementById('ibRa').value = d.segmental_lean?.right_arm_kg ?? '';
+      document.getElementById('ibLa').value = d.segmental_lean?.left_arm_kg ?? '';
+      document.getElementById('ibRl').value = d.segmental_lean?.right_leg_kg ?? '';
+      document.getElementById('ibLl').value = d.segmental_lean?.left_leg_kg ?? '';
+      document.getElementById('ibFatRa').value = d.segmental_fat?.right_arm_kg ?? '';
+      document.getElementById('ibFatLa').value = d.segmental_fat?.left_arm_kg ?? '';
+      document.getElementById('ibFatTr').value = d.segmental_fat?.trunk_kg ?? '';
+      document.getElementById('ibFatRl').value = d.segmental_fat?.right_leg_kg ?? '';
+      document.getElementById('ibFatLl').value = d.segmental_fat?.left_leg_kg ?? '';
+      document.getElementById('ibTargetW').value = d.target_weight_kg ?? '';
+      document.getElementById('ibFatCtrl').value = d.fat_control_kg ?? '';
+      document.getElementById('ibMusCtrl').value = d.muscle_control_kg ?? '';
+    }
+
+    window.editInbodyScan = (dateStr) => {
+      const found = cachedInbodyScans.find(s => s.test_date === dateStr);
+      if (!found) return;
+      populateInbodyForm(found);
+      document.getElementById('inbodyOcrStatus').textContent = `Editing scan ${dateStr}. Modify values and click Save & Sync Profile.`;
+      document.getElementById('inbodyForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
+    document.getElementById('inbodyManualBtn').addEventListener('click', () => {
+      const form = document.getElementById('inbodyForm');
+      form.style.display = form.style.display === 'none' ? 'block' : 'none';
+      if (!document.getElementById('ibDate').value) {
+        document.getElementById('ibDate').value = new Date().toISOString().slice(0, 16);
+      }
+    });
+
+    document.getElementById('inbodyOcrBtn').addEventListener('click', () => {
+      document.getElementById('inbodyFile').click();
+    });
+
+    document.getElementById('inbodyFile').addEventListener('change', async () => {
+      const btn = document.getElementById('inbodyOcrBtn');
+      const file = document.getElementById('inbodyFile').files[0];
+      const status = document.getElementById('inbodyOcrStatus');
+      if (!file) return;
+      btn.disabled = true;
+      status.textContent = `Scanning ${file.name} with offline RapidOCR...`;
+      const reader = new FileReader();
+      reader.onerror = () => {
+        status.textContent = 'Failed to read selected image file.';
+        btn.disabled = false;
+      };
+      reader.onload = async () => {
+        try {
+          const res = await fetch('/api/inbody/ocr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image_base64: reader.result }),
+          });
+          const text = await res.text();
+          let d = {};
+          try { d = JSON.parse(text); } catch { d = { error: text || `HTTP ${res.status}` }; }
+          if (!res.ok) { status.textContent = `OCR error: ${d.error || res.status}`; return; }
+          populateInbodyForm(d);
+          const mc = d.math_checks || {};
+          document.getElementById('ibMathBadge').textContent =
+            `Math Cross-Check: Weight residual = ${mc.weight_sum_diff_kg ?? '—'} kg • Cunningham BMR expected = ${mc.cunningham_bmr_expected ?? '—'} kcal (diff ${mc.bmr_diff_kcal ?? '—'})`;
+          status.textContent = 'OCR complete. Review values below and click Save & Sync Profile.';
+        } catch (err) {
+          status.textContent = `OCR network error: ${err.message}`;
+        } finally {
+          btn.disabled = false;
+          document.getElementById('inbodyFile').value = '';
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('inbodyForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const status = document.getElementById('inbodyOcrStatus');
+      const numOrNull = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
+      const payload = {
+        test_date: document.getElementById('ibDate').value,
+        weight_kg: Number(document.getElementById('ibWeight').value),
+        smm_kg: Number(document.getElementById('ibSmm').value),
+        body_fat_mass_kg: Number(document.getElementById('ibBfm').value),
+        pbf_pct: Number(document.getElementById('ibPbf').value),
+        bmi: numOrNull('ibBmi'),
+        ffm_kg: numOrNull('ibFfm'),
+        tbw_l: lastOcrRaw?.tbw_l ?? null,
+        icw_l: lastOcrRaw?.icw_l ?? null,
+        ecw_l: lastOcrRaw?.ecw_l ?? null,
+        ecw_ratio: numOrNull('ibEcw'),
+        bmr_kcal: Number(document.getElementById('ibBmr').value),
+        visceral_fat_level: numOrNull('ibVisceral'),
+        whr: lastOcrRaw?.whr ?? null,
+        smi: numOrNull('ibSmi'),
+        inbody_score: numOrNull('ibScore'),
+        target_weight_kg: numOrNull('ibTargetW'),
+        weight_control_kg: lastOcrRaw?.weight_control_kg ?? null,
+        fat_control_kg: numOrNull('ibFatCtrl'),
+        muscle_control_kg: numOrNull('ibMusCtrl'),
+        segmental_lean: {
+          right_arm_kg: numOrNull('ibRa'),
+          left_arm_kg: numOrNull('ibLa'),
+          trunk_kg: lastOcrRaw?.segmental_lean?.trunk_kg ?? null,
+          right_leg_kg: numOrNull('ibRl'),
+          left_leg_kg: numOrNull('ibLl'),
+        },
+        segmental_fat: {
+          ...(lastOcrRaw?.segmental_fat ?? {}),
+          right_arm_kg: numOrNull('ibFatRa'),
+          left_arm_kg: numOrNull('ibFatLa'),
+          trunk_kg: numOrNull('ibFatTr'),
+          right_leg_kg: numOrNull('ibFatRl'),
+          left_leg_kg: numOrNull('ibFatLl'),
+        },
+      };
+      try {
+        const res = await fetch('/api/inbody', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          status.textContent = `Save failed: ${body.error || res.status}`;
+          return;
+        }
+        status.textContent = 'Saved InBody scan & synced Weight + Cunningham BMR to profile!';
+        document.getElementById('inbodyForm').style.display = 'none';
+        await loadDashboard();
+        await loadInbodyScans();
+      } catch (err) {
+        status.textContent = `Save error: ${err.message}`;
+      }
     });
 
     async function loadDashboard(date = '') {
@@ -1293,9 +1990,11 @@
         : '<option value="">No dates</option>';
       if (data.selected) select.value = data.selected.date;
 
+      latestDaySummary = data.selected;
       renderMain(data.selected, data.profile);
       renderCharts(data.trend);
       renderSleepTab(data.selected, data.trend);
+      if (cachedInbodyScans.length) renderInbodyTab(cachedInbodyScans, latestDaySummary);
     }
 
     function renderMain(s, p) {
@@ -1341,15 +2040,21 @@
         </div>
       `).join('');
 
+      const strainLabel = fmtStrainLevel(s.strain_level);
+      const stepTierLabel = s.is_partial_day ? 'In Progress' : fmtStepTier(s.step_tier);
+      const slTotal = s.sleep_minutes || 0;
+      const slDeepPct = slTotal > 0 ? Math.round((s.sleep_deep_minutes / slTotal) * 100) : 0;
+      const slLightPct = slTotal > 0 ? Math.round((s.sleep_light_minutes / slTotal) * 100) : 0;
+      const slRemPct = slTotal > 0 ? Math.round((s.sleep_rem_minutes / slTotal) * 100) : 0;
+
       root.innerHTML = `
         <section class="hero-grid">
           <div class="card">
             <div class="card-kicker">
-              <span>Readiness &amp; Recovery</span>
-              <span class="pill pill-${s.readiness_status}">Confidence: ${s.confidence_level}</span>
+              <span>Readiness &amp; Recovery ${infoTip('Estimates how ready your body is for hard training today based on your resting heart rate, sleep, and recent workload compared to your personal baseline.')}</span>
             </div>
             <div class="hero-body">
-              ${ringSvg(rMeta.pct, rMeta.color, s.readiness_status === 'CollectingBaseline' ? (s.baseline_days_count + '/7') : (rMeta.pct + '%'), s.baseline_days_count + 'd baseline')}
+              ${ringSvg(rMeta.pct, rMeta.color, s.readiness_status === 'CollectingBaseline' ? (s.baseline_days_count + '/7') : (rMeta.pct + '%'), 'Readiness')}
               <div class="hero-details">
                 <div class="hero-title" style="color:${rMeta.color}">${rMeta.label}</div>
                 <ul class="reason-list">${reasonsHtml}</ul>
@@ -1359,25 +2064,20 @@
 
           <div class="card">
             <div class="card-kicker">
-              <span>Daily Strain</span>
-              <span class="pill">${s.strain_method}</span>
+              <span>Daily Strain ${infoTip('Measures total cardiovascular effort across the day on a 0–100 scale based on how long and how high your heart rate rose above rest.')}</span>
             </div>
             <div class="hero-body">
-              ${ringSvg(s.strain_score, strainColor, s.strain_score.toFixed(1), s.strain_level)}
+              ${ringSvg(s.strain_score, strainColor, s.strain_score.toFixed(1), strainLabel)}
               <div class="hero-details">
-                <div class="hero-title">${s.strain_level} Load</div>
+                <div class="hero-title">${strainLabel} Load</div>
                 <div class="mini-stats">
                   <div class="mini-box">
-                    <div class="mini-label">Active</div>
+                    <div class="mini-label">Active Burn</div>
                     <div class="mini-val">${s.active_kcal.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">kcal</span></div>
                   </div>
                   <div class="mini-box">
                     <div class="mini-label">Workout</div>
                     <div class="mini-val">${s.exercise_minutes.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">min</span></div>
-                  </div>
-                  <div class="mini-box">
-                    <div class="mini-label">HR Cover</div>
-                    <div class="mini-val">${s.hr_covered_minutes.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">min</span></div>
                   </div>
                 </div>
               </div>
@@ -1388,8 +2088,8 @@
         <section class="metrics-grid">
           <div class="card">
             <div class="card-kicker">
-              <span>Daily Steps</span>
-              <span class="pill">${s.is_partial_day ? 'In Progress' : s.step_tier}</span>
+              <span>Daily Steps ${infoTip('Total steps walked today, deduplicated between your band and phone.')}</span>
+              <span class="pill">${stepTierLabel}</span>
             </div>
             <div class="big-num">${s.total_steps.toLocaleString()}<span class="big-unit">steps</span></div>
             <div class="progress-track">
@@ -1397,15 +2097,13 @@
             </div>
             <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--muted);">
               <span>${s.step_goal_pct.toFixed(1)}% of ${p.daily_step_goal.toLocaleString()} goal</span>
-              <span>Tudor-Locke</span>
             </div>
             <div class="tier-strip">${tierHtml}</div>
           </div>
 
           <div class="card">
             <div class="card-kicker">
-              <span>Heart Rate Telemetry</span>
-              <span class="pill">Tanaka Max ${s.hr_max_estimated.toFixed(1)}</span>
+              <span>Heart Rate ${infoTip('Time-weighted average heart rate for the day, along with your resting heart rate (measured during sleep) and daily min/max.')}</span>
             </div>
             <div class="big-num">${s.hr_avg ? s.hr_avg.toFixed(1) : '--'}<span class="big-unit">bpm avg</span></div>
             <div class="mini-stats" style="margin-top:18px;">
@@ -1422,39 +2120,39 @@
                 <div class="mini-val" style="color:var(--red)">${s.hr_max ?? '--'}</div>
               </div>
             </div>
-            <div style="font-size:0.74rem;color:var(--muted);margin-top:12px;">
-              RHR Source: <span style="font-family:'JetBrains Mono',monospace;color:var(--text)">${s.hr_resting_source}</span>
-            </div>
           </div>
 
           <div class="card">
             <div class="card-kicker">
-              <span>HR Intensity Zones</span>
-              <span class="pill">${s.hr_zones.method}</span>
+              <span>HR Intensity Zones ${infoTip('Minutes spent in each heart-rate zone today, from light recovery up to peak effort, scaled to your age and resting heart rate.')}</span>
             </div>
             <div class="zone-bar">${zoneBarHtml}</div>
             ${zoneRowsHtml}
           </div>
         </section>
 
-        <section class="metrics-grid">
+        <section class="metrics-grid metrics-grid-sleep">
           <div class="card">
             <div class="card-kicker">
-              <span>Sleep Architecture</span>
-              <span class="pill">${s.sleep_minutes > 0 ? (s.sleep_minutes / 60).toFixed(1) + 'h' : 'No Data'}</span>
+              <span>Sleep ${infoTip('Shows your total sleep duration, stage breakdown, and exact timeline of Deep, Light, REM, and Awake periods through the night.')}</span>
+              <span class="pill">${s.sleep_bedtime ? `${fmtClockVN(s.sleep_bedtime)} → ${fmtClockVN(s.sleep_wakeup)}` : 'No Data'}</span>
             </div>
-            <div class="big-num">${s.sleep_minutes > 0 ? (s.sleep_minutes / 60).toFixed(1) : '--'}<span class="big-unit">hours</span></div>
-            <div class="mini-stats" style="margin-top:14px;">
-              <div class="mini-box"><div class="mini-label">Deep</div><div class="mini-val" style="color:var(--blue)">${s.sleep_deep_minutes.toFixed(0)}m</div></div>
-              <div class="mini-box"><div class="mini-label">Light</div><div class="mini-val" style="color:var(--cyan)">${s.sleep_light_minutes.toFixed(0)}m</div></div>
-              <div class="mini-box"><div class="mini-label">REM</div><div class="mini-val" style="color:var(--purple)">${s.sleep_rem_minutes.toFixed(0)}m</div></div>
+            <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+              <div class="big-num">${slTotal > 0 ? fmtHM(slTotal) : '--'}</div>
+              <div style="display:flex;gap:14px;font-size:0.8rem;color:var(--muted);">
+                <span><b style="color:#a855f7;">Deep</b> ${Math.round(s.sleep_deep_minutes || 0)}m (${slDeepPct}%)</span>
+                <span><b style="color:#818cf8;">Light</b> ${Math.round(s.sleep_light_minutes || 0)}m (${slLightPct}%)</span>
+                <span><b style="color:#38bdf8;">REM</b> ${Math.round(s.sleep_rem_minutes || 0)}m (${slRemPct}%)</span>
+                <span><b style="color:#f59e0b;">Awake</b> ${Math.round(s.sleep_awake_minutes || 0)}m</span>
+              </div>
             </div>
+            <div class="hypnogram-wrap" style="margin-top:12px;">${renderHypnogramSvg(s)}</div>
           </div>
 
           <div class="card">
             <div class="card-kicker">
-              <span>Blood Oxygen (SpO2)</span>
-              <span class="pill">Mi Fitness</span>
+              <span>Blood Oxygen (SpO2) ${infoTip('Percentage of oxygen carried by your red blood cells. Normal healthy values are 95%–100%.')}</span>
+              ${s.spo2_avg ? statusChipHtml(s.spo2_avg >= 95 ? 'Normal' : 'Low') : ''}
             </div>
             <div class="big-num">${s.spo2_avg ? s.spo2_avg.toFixed(1) : '--'}<span class="big-unit">% avg</span></div>
             <div style="font-size:0.82rem;color:var(--muted);margin-top:12px;">
@@ -1464,8 +2162,7 @@
 
           <div class="card">
             <div class="card-kicker">
-              <span>Stress Index</span>
-              <span class="pill">0–100</span>
+              <span>Stress Index ${infoTip('Estimates physiological stress (0–100) from heart-rate variability patterns recorded by your band.')}</span>
             </div>
             <div class="big-num">${s.stress_avg ? s.stress_avg.toFixed(0) : '--'}<span class="big-unit">avg</span></div>
             <div style="font-size:0.82rem;color:var(--muted);margin-top:12px;">
@@ -1477,7 +2174,7 @@
     }
 
     function renderCharts(trend) {
-      const labels = trend.map(t => t.date);
+      const labels = trend.map(t => t.date.slice(5));
       const commonScales = {
         x: { grid: { display: false }, ticks: { color: '#8b95a7', font: { family: 'JetBrains Mono', size: 11 } } },
         y: {
@@ -1490,48 +2187,29 @@
         },
       };
 
+      const stepGoal = currentProfile?.daily_step_goal || 8000;
       if (stepsChart) stepsChart.destroy();
       stepsChart = new Chart(document.getElementById('stepsChart'), {
         type: 'bar',
         data: {
           labels,
-          datasets: [{
-            label: 'Steps',
-            data: trend.map(t => t.total_steps),
-            backgroundColor: 'rgba(6, 182, 212, 0.78)',
-            borderRadius: 6,
-            maxBarThickness: 36,
-          }],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: commonScales,
-        },
-      });
-
-      if (strainChart) strainChart.destroy();
-      strainChart = new Chart(document.getElementById('strainChart'), {
-        type: 'line',
-        data: {
-          labels,
           datasets: [
             {
-              label: 'Strain (0-100)',
-              data: trend.map(t => t.strain_score),
-              borderColor: '#06b6d4',
-              backgroundColor: 'rgba(6, 182, 212, 0.14)',
-              fill: true,
-              tension: 0.35,
-              pointRadius: 4,
+              label: 'Steps',
+              data: trend.map(t => t.total_steps),
+              backgroundColor: trend.map(t => t.total_steps >= stepGoal ? 'rgba(16, 185, 129, 0.82)' : 'rgba(6, 182, 212, 0.72)'),
+              borderRadius: 6,
+              maxBarThickness: 36,
             },
             {
-              label: 'Resting HR (bpm)',
-              data: trend.map(t => t.hr_resting),
-              borderColor: '#10b981',
-              tension: 0.35,
-              pointRadius: 4,
+              label: `Goal (${stepGoal.toLocaleString()})`,
+              type: 'line',
+              data: labels.map(() => stepGoal),
+              borderColor: 'rgba(245, 158, 11, 0.75)',
+              borderDash: [5, 5],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: false,
             },
           ],
         },
@@ -1540,6 +2218,62 @@
           maintainAspectRatio: false,
           plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
           scales: commonScales,
+        },
+      });
+
+      const rhrVals = trend.map(t => t.hr_resting).filter(v => v != null && v > 0);
+      const rhrMin = rhrVals.length ? Math.floor(Math.min(...rhrVals) - 4) : 45;
+      const rhrMax = rhrVals.length ? Math.ceil(Math.max(...rhrVals) + 4) : 80;
+      if (strainChart) strainChart.destroy();
+      strainChart = new Chart(document.getElementById('strainChart'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Strain (0–100)',
+              data: trend.map(t => t.strain_score),
+              borderColor: '#06b6d4',
+              backgroundColor: 'rgba(6, 182, 212, 0.14)',
+              fill: true,
+              tension: 0.35,
+              pointRadius: 4,
+              yAxisID: 'y',
+            },
+            {
+              label: 'Resting HR (bpm)',
+              data: trend.map(t => t.hr_resting),
+              borderColor: '#10b981',
+              borderDash: [4, 3],
+              tension: 0.35,
+              pointRadius: 4,
+              yAxisID: 'y1',
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          layout: { padding: { right: 12 } },
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: commonScales.x,
+            y: {
+              position: 'left',
+              min: 0,
+              max: 100,
+              grid: { color: 'rgba(255,255,255,0.05)' },
+              ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 11 } },
+            },
+            y1: {
+              position: 'right',
+              min: rhrMin,
+              max: rhrMax,
+              grid: { display: false },
+              title: { display: true, text: 'bpm', color: '#10b981', font: { family: 'JetBrains Mono', size: 10 } },
+              ticks: { color: '#10b981', font: { family: 'JetBrains Mono', size: 11 } },
+            },
+          },
         },
       });
     }
@@ -1728,7 +2462,7 @@
         const res = await fetch(`/api/sync?days=${days}`, { method: 'POST' });
         const body = await res.json();
         msg.textContent = res.ok
-          ? `Synced ${body.records_synced} records across ${body.days_recomputed} day(s) [${(body.keys_fetched || []).join(', ')}].`
+          ? `Synced • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
           : `Sync error: ${body.error}`;
         await loadDashboard();
       } finally {

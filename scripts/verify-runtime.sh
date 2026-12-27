@@ -39,6 +39,9 @@ curl -sf "http://127.0.0.1:${PORT}/api/xiaomi/status" | grep -q '"connected":'
 echo "==> Checking GET /api/dashboard"
 curl -sf "http://127.0.0.1:${PORT}/api/dashboard" | grep -q '"available_dates"'
 
+echo "==> Checking GET /api/inbody"
+curl -sf "http://127.0.0.1:${PORT}/api/inbody" | grep -q '"scans":'
+
 echo "==> Checking GET / (HTML UI)"
 curl -sf "http://127.0.0.1:${PORT}/" | grep -q 'AI-Healthcare Dashboard'
 
