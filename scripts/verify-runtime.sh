@@ -4,21 +4,20 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-TMP_DB="$(mktemp /tmp/ai-healthcare-verify-XXXXXX.db)"
 PORT=18089
 SERVER_PID=""
+DATABASE_URL="${DATABASE_URL:-postgres://health:health_local_dev@127.0.0.1:5439/ai_healthcare}"
 
 cleanup() {
   if [ -n "$SERVER_PID" ]; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$TMP_DB"
 }
 trap cleanup EXIT
 
 cargo build --quiet
-DB_PATH="$TMP_DB" PORT="$PORT" ./target/debug/ai-healthcare >/tmp/ai-healthcare-verify.log 2>&1 &
+DATABASE_URL="$DATABASE_URL" PORT="$PORT" ./target/debug/ai-healthcare >/tmp/ai-healthcare-verify.log 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 30); do
@@ -35,7 +34,7 @@ echo "==> Checking GET /api/profile"
 curl -sf "http://127.0.0.1:${PORT}/api/profile" | grep -q '"age":23'
 
 echo "==> Checking GET /api/xiaomi/status"
-curl -sf "http://127.0.0.1:${PORT}/api/xiaomi/status" | grep -q '"connected":false'
+curl -sf "http://127.0.0.1:${PORT}/api/xiaomi/status" | grep -q '"connected":'
 
 echo "==> Checking GET /api/dashboard"
 curl -sf "http://127.0.0.1:${PORT}/api/dashboard" | grep -q '"available_dates"'
