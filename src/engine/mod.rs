@@ -560,20 +560,54 @@ pub fn recompute_all_days(
                     }
                 }
             }
-            "mi_spo2" => {
+            "mi_spo2" | "mi_single_spo2" | "mi_watch_spo2" => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&rec.payload_json)
-                    && let Some(spo2) = v.get("spo2").and_then(serde_json::Value::as_f64)
+                    && let Some(spo2) = v
+                        .get("spo2")
+                        .or_else(|| v.get("avg_spo2"))
+                        .or_else(|| v.get("value"))
+                        .and_then(serde_json::Value::as_f64)
                     && (70.0..=100.0).contains(&spo2)
                 {
                     bucket.spo2_values.push(spo2);
                 }
             }
-            "mi_stress" => {
+            "mi_stress" | "mi_single_stress" | "mi_watch_stress" => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&rec.payload_json)
-                    && let Some(stress) = v.get("stress").and_then(serde_json::Value::as_f64)
+                    && let Some(stress) = v
+                        .get("stress")
+                        .or_else(|| v.get("avg_stress"))
+                        .or_else(|| v.get("value"))
+                        .and_then(serde_json::Value::as_f64)
                     && (1.0..=100.0).contains(&stress)
                 {
                     bucket.stress_values.push(stress);
+                }
+            }
+            "mi_sport_record" => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&rec.payload_json) {
+                    let dur_secs = v
+                        .get("duration")
+                        .and_then(serde_json::Value::as_f64)
+                        .or_else(|| {
+                            v.get("value")
+                                .and_then(serde_json::Value::as_str)
+                                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                                .and_then(|inner| {
+                                    inner.get("duration").and_then(serde_json::Value::as_f64)
+                                })
+                        })
+                        .unwrap_or(0.0);
+                    if dur_secs > 0.0 {
+                        let mins = dur_secs / 60.0;
+                        bucket.exercise_minutes += mins;
+                        if let Some(end_dt) = DateTime::<Utc>::from_timestamp(
+                            start_utc.timestamp() + dur_secs as i64,
+                            0,
+                        ) {
+                            bucket.exercise_intervals.push((start_utc, end_dt));
+                        }
+                    }
                 }
             }
             _ => {}

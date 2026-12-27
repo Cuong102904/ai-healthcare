@@ -14,11 +14,17 @@ const CLOUD_KEYS: &[&str] = &[
     "steps",
     "calories",
     "heart_rate",
+    "single_heart_rate",
+    "resting_heart_rate",
     "sleep",
     "watch_night_sleep",
     "watch_daytime_sleep",
     "spo2",
+    "single_spo2",
+    "watch_spo2",
     "stress",
+    "single_stress",
+    "watch_stress",
     "weight",
     "pai",
     "vo2_max",
@@ -80,8 +86,8 @@ async fn signed_get(
         .await?;
     let status = resp.status().as_u16();
     let body = resp.text().await?;
-    if status == 401 {
-        return Ok((401, Value::Null));
+    if status != 200 {
+        return Ok((status, Value::Null));
     }
     let plain = decrypt_response(&body, &nonce, &session.ssecurity)?;
     let parsed: Value = serde_json::from_str(&plain)?;
@@ -203,6 +209,97 @@ pub async fn sync_xiaomi_cloud(
         if key_count > 0 {
             keys_fetched.push(format!("{key}:{key_count}"));
         }
+    }
+
+    let mut sport_next_key = String::new();
+    let mut sport_pages = 0;
+    let mut sport_count = 0;
+    loop {
+        sport_pages += 1;
+        if sport_pages > 20 {
+            break;
+        }
+        let data_payload = serde_json::json!({
+            "start_time": start_secs,
+            "end_time": now_secs,
+            "next_key": sport_next_key,
+            "limit": 50,
+        })
+        .to_string();
+
+        let (mut status, mut body) = signed_get(
+            &client,
+            &session,
+            "/app/v1/sport/get_sport_records_by_time",
+            &data_payload,
+        )
+        .await?;
+
+        if status == 401 || body.get("code").and_then(Value::as_i64) == Some(2) {
+            session = refresh_with_pass_token(&session).await?;
+            db.upsert_xiaomi_session(&session).await?;
+            let retried = signed_get(
+                &client,
+                &session,
+                "/app/v1/sport/get_sport_records_by_time",
+                &data_payload,
+            )
+            .await?;
+            status = retried.0;
+            body = retried.1;
+        }
+
+        if status != 200 || body.get("code").and_then(Value::as_i64).unwrap_or(-1) != 0 {
+            break;
+        }
+
+        let list = body
+            .get("result")
+            .and_then(|r| r.get("list").or_else(|| r.get("data_list")))
+            .and_then(Value::as_array);
+
+        if let Some(items) = list {
+            for item in items {
+                let ts = item
+                    .get("time")
+                    .or_else(|| item.get("start_time"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                let sid = item.get("sid").and_then(Value::as_str).unwrap_or("xiaomi");
+                let key_id = item.get("key").and_then(Value::as_str).unwrap_or("sport");
+                let id = format!("mi:sport:{key_id}:{sid}:{ts}");
+                let end_ts = item.get("end_time").and_then(Value::as_i64);
+                all_records.push(RawRecord {
+                    id,
+                    record_type: "mi_sport_record".to_string(),
+                    start_time: unix_secs_to_rfc3339(ts),
+                    end_time: end_ts.map(unix_secs_to_rfc3339),
+                    app_origin: format!("xiaomi_cloud:{sid}"),
+                    payload_json: item.to_string(),
+                });
+                sport_count += 1;
+            }
+        }
+
+        let has_more = body
+            .get("result")
+            .and_then(|r| r.get("has_more"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let cursor = body
+            .get("result")
+            .and_then(|r| r.get("next_key"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+
+        if !has_more || cursor.is_empty() || cursor == sport_next_key {
+            break;
+        }
+        sport_next_key = cursor;
+    }
+    if sport_count > 0 {
+        keys_fetched.push(format!("sport_record:{sport_count}"));
     }
 
     let records_synced = db.upsert_raw_records(&all_records).await?;

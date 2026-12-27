@@ -1,6 +1,6 @@
 use crate::domain::types::{
-    ConfidenceLevel, DailySummary, HrZonesMinutes, RawRecord, ReadinessStatus, RestingHrSource,
-    Sex, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
+    ConfidenceLevel, DailySummary, HrZonesMinutes, InBodyScan, RawRecord, ReadinessStatus,
+    RestingHrSource, Sex, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
 };
 use crate::xiaomi::auth::XiaomiSession;
 use chrono::Utc;
@@ -103,6 +103,11 @@ impl Database {
                 computed_at TEXT NOT NULL
             )",
             "ALTER TABLE daily_summaries ADD COLUMN IF NOT EXISTS sleep_detail_json TEXT NOT NULL DEFAULT '{}'",
+            "CREATE TABLE IF NOT EXISTS inbody_scans (
+                test_date TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )",
         ] {
             sqlx::query(ddl).execute(&self.pool).await?;
         }
@@ -465,5 +470,36 @@ impl Database {
             });
         }
         Ok(summaries)
+    }
+
+    pub async fn upsert_inbody_scan(&self, scan: &InBodyScan) -> Result<(), StorageError> {
+        let payload = serde_json::to_string(scan)?;
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "INSERT INTO inbody_scans (test_date, payload_json, updated_at)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (test_date) DO UPDATE SET
+                payload_json = EXCLUDED.payload_json,
+                updated_at = EXCLUDED.updated_at",
+        )
+        .bind(&scan.test_date)
+        .bind(&payload)
+        .bind(&now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_inbody_scans(&self) -> Result<Vec<InBodyScan>, StorageError> {
+        let rows =
+            sqlx::query("SELECT payload_json FROM inbody_scans ORDER BY test_date DESC LIMIT 30")
+                .fetch_all(&self.pool)
+                .await?;
+        let mut scans = Vec::with_capacity(rows.len());
+        for r in rows {
+            let raw: String = r.get("payload_json");
+            scans.push(serde_json::from_str::<InBodyScan>(&raw)?);
+        }
+        Ok(scans)
     }
 }

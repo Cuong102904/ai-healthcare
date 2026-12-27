@@ -283,3 +283,78 @@ pub struct DailySummary {
     pub readiness_reasons: Vec<String>,
     pub computed_at: String,
 }
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SegmentalLean {
+    pub right_arm_kg: Option<f64>,
+    pub left_arm_kg: Option<f64>,
+    pub trunk_kg: Option<f64>,
+    pub right_leg_kg: Option<f64>,
+    pub left_leg_kg: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SegmentalFat {
+    pub right_arm_kg: Option<f64>,
+    pub right_arm_pct: Option<f64>,
+    pub left_arm_kg: Option<f64>,
+    pub left_arm_pct: Option<f64>,
+    pub trunk_kg: Option<f64>,
+    pub trunk_pct: Option<f64>,
+    pub right_leg_kg: Option<f64>,
+    pub right_leg_pct: Option<f64>,
+    pub left_leg_kg: Option<f64>,
+    pub left_leg_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InBodyScan {
+    pub test_date: String,
+    pub weight_kg: f64,
+    pub smm_kg: f64,
+    pub body_fat_mass_kg: f64,
+    pub pbf_pct: f64,
+    pub bmi: Option<f64>,
+    pub ffm_kg: Option<f64>,
+    pub tbw_l: Option<f64>,
+    pub icw_l: Option<f64>,
+    pub ecw_l: Option<f64>,
+    pub ecw_ratio: Option<f64>,
+    pub bmr_kcal: f64,
+    pub visceral_fat_level: Option<u32>,
+    pub whr: Option<f64>,
+    pub smi: Option<f64>,
+    pub inbody_score: Option<u32>,
+    pub target_weight_kg: Option<f64>,
+    pub weight_control_kg: Option<f64>,
+    pub fat_control_kg: Option<f64>,
+    pub muscle_control_kg: Option<f64>,
+    #[serde(default)]
+    pub segmental_lean: SegmentalLean,
+    #[serde(default)]
+    pub segmental_fat: SegmentalFat,
+}
+
+impl InBodyScan {
+    pub fn validate(&self) -> Result<(), String> {
+        let valid_date = NaiveDate::parse_from_str(&self.test_date, "%Y-%m-%d").is_ok()
+            || chrono::NaiveDateTime::parse_from_str(&self.test_date, "%Y-%m-%dT%H:%M").is_ok()
+            || chrono::NaiveDateTime::parse_from_str(&self.test_date, "%Y-%m-%d %H:%M").is_ok();
+        if !valid_date {
+            return Err("test_date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM".to_string());
+        }
+        let checks = [
+            ("weight_kg", self.weight_kg, 25.0, 250.0),
+            ("smm_kg", self.smm_kg, 10.0, 100.0),
+            ("body_fat_mass_kg", self.body_fat_mass_kg, 1.0, 150.0),
+            ("pbf_pct", self.pbf_pct, 2.0, 70.0),
+            ("bmr_kcal", self.bmr_kcal, 800.0, 4500.0),
+        ];
+        for (name, val, min, max) in checks {
+            if !val.is_finite() || val < min || val > max {
+                return Err(format!("{name} must be between {min} and {max}"));
+            }
+        }
+        Ok(())
+    }
+}
