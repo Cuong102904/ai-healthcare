@@ -944,21 +944,33 @@ pub fn evaluate_multi_flag_readiness(
 
     let mut sleep_active = false;
     if let Some(&today_sleep) = sleep_hours_history.last() {
-        let recent_7 = &sleep_hours_history[sleep_hours_history.len().saturating_sub(7)..];
-        let debt_7d: f64 = recent_7
-            .iter()
-            .map(|&h| (sleep_target_hours - h).max(0.0))
-            .sum();
-        if today_sleep < SLEEP_HARD_CEILING_H || debt_7d >= SLEEP_DEBT_7D_WARNING_H {
+        // SCIENCE: Exponential-decay sleep debt (tau=7d, asymmetric recovery eta=0.6; Rajdev et al. 2013; McCauley et al. 2013/2021)
+        const SLEEP_DEBT_TAU_DAYS: f64 = 7.0;
+        const SLEEP_DEBT_RECOVERY_ETA: f64 = 0.6;
+        let decay = (-1.0_f64 / SLEEP_DEBT_TAU_DAYS).exp();
+        let recent_14 = &sleep_hours_history[sleep_hours_history.len().saturating_sub(14)..];
+        let mut debt_ewma = 0.0_f64;
+        for &h in recent_14 {
+            let delta = if h < sleep_target_hours {
+                sleep_target_hours - h
+            } else {
+                -SLEEP_DEBT_RECOVERY_ETA * (h - sleep_target_hours)
+            };
+            debt_ewma = (debt_ewma * decay + delta).max(0.0);
+        }
+        if today_sleep < SLEEP_HARD_CEILING_H || debt_ewma >= SLEEP_DEBT_7D_WARNING_H {
             sleep_active = true;
             flags.push(ReadinessFlag {
                 id: "daily_sleep".to_string(),
                 domain: FlagDomain::DailySleep,
                 label: "Cumulative Sleep Debt".to_string(),
                 severity: FlagSeverity::Warning,
-                value_summary: format!("{today_sleep:.1}h (7d debt {debt_7d:.1}h)"),
-                detail: format!("Below {SLEEP_HARD_CEILING_H:.1}h ceiling or 7-day debt >= {SLEEP_DEBT_7D_WARNING_H:.1}h."),
-                citation: "Van Dongen et al. (2003) Sleep; NSF".to_string(),
+                value_summary: format!("{today_sleep:.1}h (decay debt {debt_ewma:.1}h)"),
+                detail: format!(
+                    "Below {SLEEP_HARD_CEILING_H:.1}h ceiling or exponential-decay debt >= {SLEEP_DEBT_7D_WARNING_H:.1}h."
+                ),
+                citation: "Rajdev et al. (2013); McCauley et al. (2021); Walsh et al. (2021) BJSM"
+                    .to_string(),
             });
         } else {
             flags.push(ReadinessFlag {
@@ -966,11 +978,12 @@ pub fn evaluate_multi_flag_readiness(
                 domain: FlagDomain::DailySleep,
                 label: "Cumulative Sleep Debt".to_string(),
                 severity: FlagSeverity::Clear,
-                value_summary: format!("{today_sleep:.1}h (7d debt {debt_7d:.1}h)"),
+                value_summary: format!("{today_sleep:.1}h (decay debt {debt_ewma:.1}h)"),
                 detail: format!(
-                    "Sleep duration and 7-day debt within target ({sleep_target_hours:.1}h/night)."
+                    "Sleep duration and decay-weighted debt within target ({sleep_target_hours:.1}h/night)."
                 ),
-                citation: "Van Dongen et al. (2003) Sleep; NSF".to_string(),
+                citation: "Rajdev et al. (2013); McCauley et al. (2021); Walsh et al. (2021) BJSM"
+                    .to_string(),
             });
         }
     }

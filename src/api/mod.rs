@@ -359,15 +359,9 @@ async fn get_dashboard(
 
     let mut chronological = summaries.clone();
     chronological.reverse();
-    let rhr_history: Vec<f64> = chronological.iter().filter_map(|s| s.hr_resting).collect();
-    let sleep_hours_history: Vec<f64> = chronological
-        .iter()
-        .filter(|s| s.sleep_minutes > 0.0)
-        .map(|s| s.sleep_minutes / 60.0)
-        .collect();
-    let daily_loads: Vec<f64> = chronological.iter().map(|s| s.strain_score).collect();
-    let ewma_7d_all = crate::engine::compute_ewma_series(&daily_loads, 7);
-    let ewma_28d_all = crate::engine::compute_ewma_series(&daily_loads, 28);
+    let all_daily_loads: Vec<f64> = chronological.iter().map(|s| s.strain_score).collect();
+    let ewma_7d_all = crate::engine::compute_ewma_series(&all_daily_loads, 7);
+    let ewma_28d_all = crate::engine::compute_ewma_series(&all_daily_loads, 28);
     let active_kcal_today = selected.as_ref().map_or(0.0, |s| s.active_kcal);
 
     let checkins = state.db.list_daily_checkins(30).await.unwrap_or_default();
@@ -377,14 +371,45 @@ async fn get_dashboard(
         .and_then(|d| checkins.iter().find(|c| c.date == d).cloned())
         .or_else(|| checkins.last().cloned());
 
+    let upto_selected: Vec<&DailySummary> = match selected_date {
+        Some(d) => chronological
+            .iter()
+            .filter(|s| s.date.as_str() <= d)
+            .collect(),
+        None => chronological.iter().collect(),
+    };
+    let rhr_history: Vec<f64> = upto_selected.iter().filter_map(|s| s.hr_resting).collect();
+    let sleep_hours_history: Vec<f64> = upto_selected
+        .iter()
+        .filter(|s| s.sleep_minutes > 0.0)
+        .map(|s| s.sleep_minutes / 60.0)
+        .collect();
+    let daily_loads: Vec<f64> = upto_selected.iter().map(|s| s.strain_score).collect();
+    let checkins_upto: Vec<_> = match selected_date {
+        Some(d) => checkins
+            .iter()
+            .filter(|c| c.date.as_str() <= d)
+            .cloned()
+            .collect(),
+        None => checkins.clone(),
+    };
+    let scans_upto: Vec<_> = match selected_date {
+        Some(d) => inbody_scans
+            .iter()
+            .filter(|s| s.test_date.as_str() <= d)
+            .cloned()
+            .collect(),
+        None => inbody_scans.clone(),
+    };
+
     let multi_flag = Some(crate::engine::evaluate_multi_flag_readiness(
         &rhr_history,
         &sleep_hours_history,
         7.5,
-        &checkins,
+        &checkins_upto,
         &daily_loads,
         active_kcal_today,
-        &inbody_scans,
+        &scans_upto,
     ));
 
     let mut trend: Vec<DailySummary> = summaries.into_iter().take(14).collect();

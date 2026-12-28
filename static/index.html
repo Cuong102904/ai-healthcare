@@ -955,6 +955,7 @@
             <div class="form-row"><label>Visceral Fat</label><input type="number" id="ibVisceral" /></div>
             <div class="form-row"><label>Right Arm Lean (kg)</label><input type="number" step="0.01" id="ibRa" /></div>
             <div class="form-row"><label>Left Arm Lean (kg)</label><input type="number" step="0.01" id="ibLa" /></div>
+            <div class="form-row"><label>Trunk Lean (kg)</label><input type="number" step="0.01" id="ibTr" /></div>
             <div class="form-row"><label>Right Leg Lean (kg)</label><input type="number" step="0.01" id="ibRl" /></div>
             <div class="form-row"><label>Left Leg Lean (kg)</label><input type="number" step="0.01" id="ibLl" /></div>
             <div class="form-row"><label>Right Arm Fat (kg)</label><input type="number" step="0.1" id="ibFatRa" /></div>
@@ -1563,9 +1564,30 @@
         return;
       }
       const s = scans[0];
-      const activeKcal = day ? Math.round(day.active_kcal || 0) : 0;
-      const partialTag = day && day.is_partial_day ? ' (partial day)' : '';
-      const unifiedTdee = Math.round(s.bmr_kcal + activeKcal);
+      const fullDays = (window.__lastDash?.trend || []).filter(d => !d.is_partial_day && (d.active_kcal || 0) > 0);
+      const activeKcal = fullDays.length
+        ? Math.round(fullDays.reduce((acc, d) => acc + d.active_kcal, 0) / fullDays.length)
+        : (day ? Math.round(day.active_kcal || 0) : 0);
+      const partialTag = fullDays.length
+        ? ` (${fullDays.length}d full-day avg)`
+        : (day && day.is_partial_day ? ' (partial day)' : '');
+      const unifiedTdee = Math.round((s.bmr_kcal + activeKcal) / 0.90);
+      const trainingDays = fullDays.filter(d => (d.strain_score || 0) >= 40);
+      const restDays = fullDays.filter(d => (d.strain_score || 0) < 40);
+      const sessionsPerWeek = fullDays.length ? (trainingDays.length / fullDays.length) * 7 : 0;
+      const neatBaseline = restDays.length >= 2
+        ? Math.round(restDays.reduce((acc, d) => acc + d.active_kcal, 0) / restDays.length)
+        : Math.round(activeKcal * 0.45);
+      const estEee = Math.max(0, activeKcal - neatBaseline);
+      const eaFloor = s.ffm_kg ? Math.round(30 * s.ffm_kg + estEee) : Math.round(s.bmr_kcal);
+      const safeCutFloor = Math.max(Math.round(s.bmr_kcal), eaFloor);
+      const defaultGoal = (s.fat_control_kg || 0) < -0.5 && (s.muscle_control_kg || 0) >= -0.2
+        ? 'recomp'
+        : (s.muscle_control_kg || 0) > 0.5 ? 'bulk' : 'maintenance';
+      const selectedGoal = localStorage.getItem('aih_training_goal') || defaultGoal;
+      const cutTarget = Math.max(safeCutFloor, Math.max(unifiedTdee - 500, Math.round(unifiedTdee * 0.86)));
+      const recompTarget = Math.max(safeCutFloor, Math.round(unifiedTdee * 0.94));
+      const bulkTarget = Math.round(unifiedTdee * 1.07);
       const ecwStatus = !s.ecw_ratio ? 'N/A' : s.ecw_ratio <= 0.390 && s.ecw_ratio >= 0.360 ? 'Normal' : s.ecw_ratio > 0.390 ? 'High (Inflammation/Fatigue)' : 'Low (<0.360)';
       const leanPbfLimit = currentProfile && currentProfile.sex === 'female' ? 28 : 20;
       const bodyClass = (s.bmi >= 25 && s.pbf_pct < leanPbfLimit && (s.smi || 0) >= 8.0)
@@ -1576,26 +1598,69 @@
       const armDiff = (seg.right_arm_kg && seg.left_arm_kg) ? Math.abs(seg.right_arm_kg - seg.left_arm_kg) / Math.max(seg.right_arm_kg, seg.left_arm_kg) * 100 : null;
       const legDiff = (seg.right_leg_kg && seg.left_leg_kg) ? Math.abs(seg.right_leg_kg - seg.left_leg_kg) / Math.max(seg.right_leg_kg, seg.left_leg_kg) * 100 : null;
 
-      const trainingNotes = [];
-      if ((s.fat_control_kg || 0) < -0.5 && (s.muscle_control_kg || 0) >= -0.2) {
-        trainingNotes.push(`Lean Cut / Recomp: target ~${Math.max(1500, unifiedTdee - 300)} kcal/day (${Math.round(s.weight_kg * 2.0)}g protein/day) to shed ${Math.abs(s.fat_control_kg)} kg fat while preserving ${s.smm_kg} kg SMM.`);
-      } else if ((s.muscle_control_kg || 0) > 0.5) {
-        trainingNotes.push(`Lean Bulk: target ~${unifiedTdee + 250} kcal/day with progressive overload.`);
-      } else {
-        trainingNotes.push(`Maintenance: target ~${unifiedTdee} kcal/day (${Math.round(s.weight_kg * 1.8)}g protein/day).`);
-      }
+      const goalConfig = {
+        cut: {
+          label: 'Lean Cut',
+          kcal: cutTarget,
+          delta: `−14% • Floor ≥ ${safeCutFloor}`,
+          protein: Math.round(s.ffm_kg ? s.ffm_kg * 2.5 : s.weight_kg * 2.2),
+          protSub: s.ffm_kg ? '2.5 g/kg FFM' : '2.2 g/kg BW',
+          color: 'var(--amber)',
+        },
+        recomp: {
+          label: 'Recomp',
+          kcal: recompTarget,
+          delta: `−6% vs ${unifiedTdee} TDEE`,
+          protein: Math.round(s.weight_kg * 2.2),
+          protSub: '2.2 g/kg BW',
+          color: 'var(--cyan)',
+        },
+        maintenance: {
+          label: 'Maintain',
+          kcal: unifiedTdee,
+          delta: '100% TDEE',
+          protein: Math.round(s.weight_kg * 1.9),
+          protSub: '1.9 g/kg BW',
+          color: 'var(--text)',
+        },
+        bulk: {
+          label: 'Lean Bulk',
+          kcal: bulkTarget,
+          delta: `+7% vs ${unifiedTdee} TDEE`,
+          protein: Math.round(s.weight_kg * 2.0),
+          protSub: '2.0 g/kg BW',
+          color: 'var(--green)',
+        },
+      };
+      const activeGoal = goalConfig[selectedGoal] || goalConfig.recomp;
+      const statusRows = [];
       if (armDiff !== null) {
-        trainingNotes.push(`Upper Symmetry (RA ${seg.right_arm_kg} vs LA ${seg.left_arm_kg} kg): ${armDiff.toFixed(1)}% diff — ${armDiff < 5 ? 'Balanced' : 'Add unilateral dumbbell work'}.`);
+        const ok = armDiff < 5;
+        statusRows.push({
+          title: 'Upper Symmetry',
+          detail: `RA ${seg.right_arm_kg} vs LA ${seg.left_arm_kg} kg`,
+          badge: `${armDiff.toFixed(1)}% • ${ok ? 'Balanced' : 'Unilateral work'}`,
+          color: ok ? 'var(--green)' : 'var(--amber)',
+        });
       }
       if (legDiff !== null) {
-        trainingNotes.push(`Lower Symmetry (RL ${seg.right_leg_kg} vs LL ${seg.left_leg_kg} kg): ${legDiff.toFixed(1)}% diff — ${legDiff < 5 ? 'Balanced' : 'Add Bulgarian split squats / single-leg press'}.`);
+        const ok = legDiff < 5;
+        statusRows.push({
+          title: 'Lower Symmetry',
+          detail: `RL ${seg.right_leg_kg} vs LL ${seg.left_leg_kg} kg`,
+          badge: `${legDiff.toFixed(1)}% • ${ok ? 'Balanced' : 'Single-leg work'}`,
+          color: ok ? 'var(--green)' : 'var(--amber)',
+        });
       }
-      if (s.ecw_ratio && s.ecw_ratio > 0.390) {
-        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is elevated (>0.390): prioritize deload, sleep, and electrolytes.`);
-      } else if (s.ecw_ratio && s.ecw_ratio < 0.360) {
-        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is below 0.360: monitor hydration and sodium intake.`);
-      } else if (s.ecw_ratio) {
-        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is optimal (0.360–0.390): good cellular hydration & low systemic inflammation.`);
+      if (s.ecw_ratio) {
+        const high = s.ecw_ratio > 0.390;
+        const low = s.ecw_ratio < 0.360;
+        statusRows.push({
+          title: 'ECW Hydration',
+          detail: high ? 'Elevated (>0.390) — prioritize deload & electrolytes' : low ? 'Below 0.360 — monitor hydration & sodium' : 'Optimal cellular hydration (0.360–0.390)',
+          badge: `${s.ecw_ratio.toFixed(3)} • ${high ? 'Elevated' : low ? 'Low' : 'Optimal'}`,
+          color: high ? 'var(--red)' : low ? 'var(--amber)' : 'var(--green)',
+        });
       }
 
       const historyRows = scans.map((row, idx) => {
@@ -1647,7 +1712,7 @@
           <div class="card">
             <div class="card-kicker"><span>Daily Burn (TDEE) <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Total Daily Energy Expenditure = InBody Basal Metabolic Rate (calories burned at rest from your lean mass) + active calories tracked by your Xiaomi watch.">?</button></span><span class="pill">BMR + Active</span></div>
             <div class="metric-big">${unifiedTdee} <span style="font-size:0.9rem;color:var(--muted);">kcal</span></div>
-            <div class="metric-sub">BMR ${Math.round(s.bmr_kcal)} + Active ${activeKcal} kcal${partialTag}</div>
+            <div class="metric-sub">BMR ${Math.round(s.bmr_kcal)} + Active ${activeKcal} + 10% TEF${partialTag}</div>
           </div>
           <div class="card">
             <div class="card-kicker"><span>Muscle &amp; Body Fat <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="SMM (Skeletal Muscle Mass) is the weight of muscle you can build through training. PBF (Percent Body Fat) is the share of your total weight that is fat (healthy male: 10–20%, female: 18–28%). SMI is muscle mass relative to height.">?</button></span><span class="pill">SMI ${s.smi ?? '—'}</span></div>
@@ -1676,13 +1741,39 @@
             </div>`}
           </div>
           <div class="card">
-            <div class="card-kicker">
-              <span>Recovery &amp; Training Direction <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Rule-based recommendations derived from your latest InBody fat/muscle control targets, left-right limb symmetry, and ECW hydration ratio.">?</button></span>
-              <span class="pill">Rule-Based</span>
+            <div class="card-kicker" style="flex-wrap:wrap;gap:8px;">
+              <span>Recovery &amp; Training Direction <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Rule-based recommendations using your selected goal, full-day average TDEE (+10% TEF), IOC REDs EA>=30 floor (EEE separated from NEAT), limb symmetry, and ECW ratio.">?</button></span>
+              <div id="trainingGoalGroup" style="display:inline-flex;gap:4px;background:var(--surface-2);padding:3px;border-radius:999px;border:1px solid var(--border);">
+                ${Object.entries(goalConfig).map(([k, cfg]) => `<button type="button" data-goal="${k}" style="border:none;border-radius:999px;padding:4px 10px;font-size:0.72rem;font-weight:600;cursor:pointer;background:${selectedGoal === k ? 'var(--cyan)' : 'transparent'};color:${selectedGoal === k ? '#07090d' : 'var(--muted)'};transition:all .15s;">${cfg.label}</button>`).join('')}
+              </div>
             </div>
-            <ul class="reason-list">
-              ${trainingNotes.map(n => `<li>${escHtml(n)}</li>`).join('')}
-            </ul>
+            <div class="mini-stats" style="margin-top:12px;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
+              <div class="mini-box">
+                <div class="mini-label">Daily Target</div>
+                <div class="mini-val" style="color:${activeGoal.color};font-size:1.15rem;">${activeGoal.kcal.toLocaleString()} <span style="font-size:0.72rem;color:var(--muted);">kcal</span></div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">${activeGoal.delta}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Protein Target</div>
+                <div class="mini-val" style="color:var(--green);font-size:1.15rem;">${activeGoal.protein} <span style="font-size:0.72rem;color:var(--muted);">g/d</span></div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">${activeGoal.protSub}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Training (${fullDays.length}d)</div>
+                <div class="mini-val" style="color:var(--amber);font-size:1.15rem;">${sessionsPerWeek.toFixed(1)} <span style="font-size:0.72rem;color:var(--muted);">d/wk</span></div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">NEAT ${neatBaseline} • EEE ${estEee}</div>
+              </div>
+            </div>
+            <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+              ${statusRows.map(r => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid var(--border);">
+                  <div>
+                    <div style="font-size:0.8rem;font-weight:600;color:var(--text);">${escHtml(r.title)}</div>
+                    <div style="font-size:0.73rem;color:var(--muted);">${escHtml(r.detail)}</div>
+                  </div>
+                  <span style="font-size:0.72rem;font-weight:600;color:${r.color};white-space:nowrap;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,0.04);border:1px solid ${r.color}40;">${escHtml(r.badge)}</span>
+                </div>`).join('')}
+            </div>
           </div>
         </section>
 
@@ -1712,6 +1803,13 @@
           </div>
         </section>
       `;
+
+      document.querySelectorAll('#trainingGoalGroup button[data-goal]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          localStorage.setItem('aih_training_goal', btn.dataset.goal);
+          renderInbodyTab(scans, day);
+        });
+      });
 
       const chrono = [...scans].reverse();
       if (inbodyTrendChart) { inbodyTrendChart.destroy(); inbodyTrendChart = null; }
@@ -1842,6 +1940,7 @@
       document.getElementById('ibVisceral').value = d.visceral_fat_level ?? '';
       document.getElementById('ibRa').value = d.segmental_lean?.right_arm_kg ?? '';
       document.getElementById('ibLa').value = d.segmental_lean?.left_arm_kg ?? '';
+      document.getElementById('ibTr').value = d.segmental_lean?.trunk_kg ?? '';
       document.getElementById('ibRl').value = d.segmental_lean?.right_leg_kg ?? '';
       document.getElementById('ibLl').value = d.segmental_lean?.left_leg_kg ?? '';
       document.getElementById('ibFatRa').value = d.segmental_fat?.right_arm_kg ?? '';
@@ -1940,7 +2039,7 @@
         segmental_lean: {
           right_arm_kg: numOrNull('ibRa'),
           left_arm_kg: numOrNull('ibLa'),
-          trunk_kg: lastOcrRaw?.segmental_lean?.trunk_kg ?? null,
+          trunk_kg: numOrNull('ibTr'),
           right_leg_kg: numOrNull('ibRl'),
           left_leg_kg: numOrNull('ibLl'),
         },
