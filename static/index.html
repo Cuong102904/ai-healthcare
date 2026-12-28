@@ -1991,13 +1991,14 @@
       if (data.selected) select.value = data.selected.date;
 
       latestDaySummary = data.selected;
-      renderMain(data.selected, data.profile);
+      window.__lastDash = data;
+      renderMain(data.selected, data.profile, data);
       renderCharts(data.trend);
       renderSleepTab(data.selected, data.trend);
       if (cachedInbodyScans.length) renderInbodyTab(cachedInbodyScans, latestDaySummary);
     }
 
-    function renderMain(s, p) {
+    function renderMain(s, p, data) {
       const root = document.getElementById('appRoot');
       if (!s) {
         root.innerHTML = `
@@ -2009,10 +2010,33 @@
         return;
       }
 
-      const rMeta = READINESS_META[s.readiness_status] || READINESS_META.CollectingBaseline;
+      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const mf = data.multi_flag;
+      const effStatus = mf ? mf.status : s.readiness_status;
+      const rMeta = READINESS_META[effStatus] || READINESS_META.CollectingBaseline;
       const strainColor = s.strain_score >= 80 ? '#ef4444' : s.strain_score >= 60 ? '#f59e0b' : s.strain_score >= 30 ? '#06b6d4' : '#10b981';
 
-      const reasonsHtml = s.readiness_reasons.map(r => `<li>${r}</li>`).join('');
+      const sevColor = (sev) => sev === 'critical' ? '#ef4444' : sev === 'warning' ? '#f59e0b' : sev === 'advisory' ? '#38bdf8' : '#10b981';
+      const flagsHtml = (mf && mf.flags && mf.flags.length)
+        ? mf.flags.map(f => `
+            <li style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.04);">
+              <span style="display:flex;align-items:center;gap:6px;">
+                <span style="width:8px;height:8px;border-radius:50%;background:${sevColor(f.severity)};display:inline-block;flex-shrink:0;"></span>
+                <strong style="color:var(--text);font-size:0.78rem;">${esc(f.label)}</strong>
+                ${infoTip(f.detail + ' — Source: ' + f.citation)}
+              </span>
+              <span class="mono" style="font-size:0.76rem;color:${sevColor(f.severity)};">${esc(f.value_summary)}</span>
+            </li>
+          `).join('')
+        : s.readiness_reasons.map(r => `<li>${r}</li>`).join('');
+      const calBadge = (mf && mf.calibration && mf.calibration.is_calibrating)
+        ? `<span class="pill" style="color:#fbbf24;border-color:rgba(251,191,36,0.35);">Calibrating (${mf.calibration.days_collected}/${mf.calibration.target_days}d)</span>`
+        : `<span class="pill" style="color:#10b981;border-color:rgba(16,185,129,0.35);">Zero-Weight Multi-Flag</span>`;
+      const tc = data.today_checkin;
+      const todayIso = s.date || new Date().toISOString().slice(0, 10);
+      const checkinSummary = tc && tc.date === todayIso
+        ? `Logged today • F:${tc.fatigue} S:${tc.soreness} Q:${tc.sleep_quality} St:${tc.stress}${tc.energy_intake_kcal ? ' • EI ' + Math.round(tc.energy_intake_kcal) + ' kcal' : ''}`
+        : '30-second Hooper check-in (1 = Best, 7 = Worst)';
       const tierHtml = TIER_LIST.map(t =>
         `<div class="tier-seg ${s.step_tier === t.key ? 'active' : ''}">${t.label}</div>`
       ).join('');
@@ -2048,16 +2072,50 @@
       const slRemPct = slTotal > 0 ? Math.round((s.sleep_rem_minutes / slTotal) * 100) : 0;
 
       root.innerHTML = `
+        <section class="card" style="margin-bottom:18px;">
+          <div class="card-kicker" style="margin-bottom:0;">
+            <span>Morning Check-in (Hooper Index) ${infoTip('Four independent 1–7 subscales (1 = best/fresh, 7 = worst/exhausted) tracked against your personal 14–30 day baseline. More sensitive than single objective sensors (Saw et al., 2016 BJSM).')}</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span style="font-size:0.78rem;color:var(--muted);">${esc(checkinSummary)}</span>
+              <button type="button" id="toggleCheckinBtn" style="min-height:36px;">${tc && tc.date === todayIso ? 'Edit Check-in' : '+ Log Morning Check-in'}</button>
+            </div>
+          </div>
+          <form id="checkinForm" style="display:${tc && tc.date === todayIso ? 'none' : 'block'};margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));">
+              <div class="form-row"><label>Fatigue (1=Fresh, 7=Exhausted)</label><input type="number" min="1" max="7" id="ckFatigue" value="${tc ? tc.fatigue : 2}" required /></div>
+              <div class="form-row"><label>Soreness / DOMS (1–7)</label><input type="number" min="1" max="7" id="ckSoreness" value="${tc ? tc.soreness : 2}" required /></div>
+              <div class="form-row"><label>Sleep Quality (1=Great, 7=Poor)</label><input type="number" min="1" max="7" id="ckSleepQ" value="${tc ? tc.sleep_quality : 2}" required /></div>
+              <div class="form-row"><label>Life/Work Stress (1–7)</label><input type="number" min="1" max="7" id="ckStress" value="${tc ? tc.stress : 2}" required /></div>
+              <div class="form-row"><label>Prior Session RPE (1–10)</label><input type="number" min="1" max="10" id="ckRpe" placeholder="Optional" value="${tc && tc.session_rpe != null ? tc.session_rpe : ''}" /></div>
+              <div class="form-row"><label>Energy Intake (kcal)</label><input type="number" min="0" max="15000" step="50" id="ckEi" placeholder="Optional (for EA)" value="${tc && tc.energy_intake_kcal != null ? tc.energy_intake_kcal : ''}" /></div>
+              <div class="form-row">
+                <label>Diet Status</label>
+                <select id="ckDiet">
+                  <option value="">Optional</option>
+                  <option value="deficit" ${tc && tc.diet_status === 'deficit' ? 'selected' : ''}>Deficit (Cutting)</option>
+                  <option value="maintenance" ${tc && tc.diet_status === 'maintenance' ? 'selected' : ''}>Maintenance</option>
+                  <option value="surplus" ${tc && tc.diet_status === 'surplus' ? 'selected' : ''}>Surplus</option>
+                </select>
+              </div>
+              <div class="form-row" style="justify-content:flex-end;">
+                <button type="submit" class="primary" id="ckSaveBtn" style="min-height:44px;">Save Check-in</button>
+              </div>
+            </div>
+            <div id="ckStatus" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
+          </form>
+        </section>
+
         <section class="hero-grid">
           <div class="card">
             <div class="card-kicker">
-              <span>Readiness &amp; Recovery ${infoTip('Estimates how ready your body is for hard training today based on your resting heart rate, sleep, and recent workload compared to your personal baseline.')}</span>
+              <span>Readiness &amp; Recovery ${infoTip('Zero-Weight Multi-Flag Traffic Light: Green = 0 flags, Yellow = 1 flag or chronic advisory, Red = 2+ independent daily domains or 2+ extreme Hooper subscales (>=6/7).')}</span>
+              ${calBadge}
             </div>
             <div class="hero-body">
-              ${ringSvg(rMeta.pct, rMeta.color, s.readiness_status === 'CollectingBaseline' ? (s.baseline_days_count + '/7') : (rMeta.pct + '%'), 'Readiness')}
+              ${ringSvg(rMeta.pct, rMeta.color, effStatus, 'Multi-Flag')}
               <div class="hero-details">
                 <div class="hero-title" style="color:${rMeta.color}">${rMeta.label}</div>
-                <ul class="reason-list">${reasonsHtml}</ul>
+                <ul class="reason-list" style="list-style:none;padding:0;margin:8px 0 0;">${flagsHtml}</ul>
               </div>
             </div>
           </div>
@@ -2171,6 +2229,49 @@
           </div>
         </section>
       `;
+
+      window.__lastDash = data;
+      const tBtn = document.getElementById('toggleCheckinBtn');
+      const ckForm = document.getElementById('checkinForm');
+      if (tBtn && ckForm) {
+        tBtn.addEventListener('click', () => {
+          ckForm.style.display = ckForm.style.display === 'none' ? 'block' : 'none';
+        });
+        ckForm.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const st = document.getElementById('ckStatus');
+          const rpeRaw = document.getElementById('ckRpe').value.trim();
+          const eiRaw = document.getElementById('ckEi').value.trim();
+          const dietRaw = document.getElementById('ckDiet').value.trim();
+          const payload = {
+            date: todayIso,
+            fatigue: parseInt(document.getElementById('ckFatigue').value, 10),
+            soreness: parseInt(document.getElementById('ckSoreness').value, 10),
+            sleep_quality: parseInt(document.getElementById('ckSleepQ').value, 10),
+            stress: parseInt(document.getElementById('ckStress').value, 10),
+            session_rpe: rpeRaw ? parseInt(rpeRaw, 10) : null,
+            session_duration_min: null,
+            energy_intake_kcal: eiRaw ? parseFloat(eiRaw) : null,
+            diet_status: dietRaw || null,
+            hrv_rmssd: null,
+          };
+          st.textContent = 'Saving check-in...';
+          const res = await fetch('/api/checkins', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            st.textContent = 'Error: ' + (err.error || res.status);
+            st.style.color = '#ef4444';
+            return;
+          }
+          st.textContent = 'Saved! Updating readiness...';
+          st.style.color = '#10b981';
+          await loadDashboard(todayIso);
+        });
+      }
     }
 
     function renderCharts(trend) {
@@ -2238,6 +2339,23 @@
               fill: true,
               tension: 0.35,
               pointRadius: 4,
+              yAxisID: 'y',
+            },
+            {
+              label: 'EWMA 7d (Acute)',
+              data: (window.__lastDash && window.__lastDash.ewma_7d_series) || [],
+              borderColor: '#f59e0b',
+              borderDash: [5, 3],
+              tension: 0.3,
+              pointRadius: 2,
+              yAxisID: 'y',
+            },
+            {
+              label: 'EWMA 28d (Chronic)',
+              data: (window.__lastDash && window.__lastDash.ewma_28d_series) || [],
+              borderColor: '#a855f7',
+              tension: 0.3,
+              pointRadius: 2,
               yAxisID: 'y',
             },
             {

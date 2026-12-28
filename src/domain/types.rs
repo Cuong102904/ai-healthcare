@@ -358,3 +358,116 @@ impl InBodyScan {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DietStatus {
+    Deficit,
+    Maintenance,
+    Surplus,
+}
+
+impl DietStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DietStatus::Deficit => "deficit",
+            DietStatus::Maintenance => "maintenance",
+            DietStatus::Surplus => "surplus",
+        }
+    }
+
+    pub fn parse_opt(raw: Option<&str>) -> Option<Self> {
+        match raw {
+            Some("deficit") => Some(DietStatus::Deficit),
+            Some("maintenance") => Some(DietStatus::Maintenance),
+            Some("surplus") => Some(DietStatus::Surplus),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DailyCheckin {
+    pub date: String,
+    pub fatigue: u8,
+    pub soreness: u8,
+    pub sleep_quality: u8,
+    pub stress: u8,
+    pub session_rpe: Option<u8>,
+    pub session_duration_min: Option<u32>,
+    pub energy_intake_kcal: Option<f64>,
+    pub diet_status: Option<DietStatus>,
+    pub hrv_rmssd: Option<f64>,
+}
+
+impl DailyCheckin {
+    pub fn validate(&self) -> Result<(), String> {
+        if NaiveDate::parse_from_str(&self.date, "%Y-%m-%d").is_err() {
+            return Err("date must be YYYY-MM-DD".to_string());
+        }
+        for (name, val) in [
+            ("fatigue", self.fatigue),
+            ("soreness", self.soreness),
+            ("sleep_quality", self.sleep_quality),
+            ("stress", self.stress),
+        ] {
+            if !(1..=7).contains(&val) {
+                return Err(format!("{name} must be between 1 and 7"));
+            }
+        }
+        if let Some(rpe) = self.session_rpe
+            && !(1..=10).contains(&rpe)
+        {
+            return Err("session_rpe must be between 1 and 10".to_string());
+        }
+        if let Some(ei) = self.energy_intake_kcal
+            && (!ei.is_finite() || !(0.0..=15000.0).contains(&ei))
+        {
+            return Err("energy_intake_kcal must be between 0 and 15000".to_string());
+        }
+        if let Some(hrv) = self.hrv_rmssd
+            && (!hrv.is_finite() || hrv <= 0.0 || hrv > 300.0)
+        {
+            return Err("hrv_rmssd must be > 0 and <= 300".to_string());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FlagSeverity {
+    Clear,
+    Advisory,
+    Warning,
+    Critical,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlagDomain {
+    DailyRhr,
+    DailySleep,
+    DailyHooper,
+    ContextLoadEa,
+    ChronicInbody,
+    FutureHrv,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ReadinessFlag {
+    pub id: String,
+    pub domain: FlagDomain,
+    pub label: String,
+    pub severity: FlagSeverity,
+    pub value_summary: String,
+    pub detail: String,
+    pub citation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CalibrationStatus {
+    pub is_calibrating: bool,
+    pub days_collected: usize,
+    pub target_days: usize,
+}

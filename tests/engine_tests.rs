@@ -1,9 +1,11 @@
 use ai_healthcare::domain::types::{
-    DeduplicatedHrStream, EnergyPayload, HrSample, Kilocalories, LocalDate, RawRecord,
-    ReadinessStatus, RestingHrSource, Sex, StepTier, StrainMethod, UserProfile,
+    DailyCheckin, DeduplicatedHrStream, DietStatus, EnergyPayload, FlagDomain, FlagSeverity,
+    HrSample, InBodyScan, Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource,
+    SegmentalFat, SegmentalLean, Sex, StepTier, StrainMethod, UserProfile,
 };
 use ai_healthcare::engine::{
-    classify_steps, compute_daily_strain, recompute_all_days, tanaka_hr_max, time_weighted_hr_stats,
+    classify_steps, compute_daily_strain, compute_ewma_series, evaluate_multi_flag_readiness,
+    recompute_all_days, tanaka_hr_max, time_weighted_hr_stats,
 };
 use chrono::{DateTime, Duration, TimeZone, Utc};
 
@@ -265,4 +267,222 @@ fn inbody_scan_validation_rejects_xss_and_invalid_bounds() {
     scan.test_date = "2026-12-05".to_string();
     scan.weight_kg = -5.0;
     assert!(scan.validate().is_err());
+}
+
+#[test]
+fn daily_checkin_validation_enforces_hooper_and_rpe_bounds() {
+    let mut checkin = DailyCheckin {
+        date: "2026-12-27".to_string(),
+        fatigue: 3,
+        soreness: 4,
+        sleep_quality: 2,
+        stress: 3,
+        session_rpe: Some(8),
+        session_duration_min: Some(90),
+        energy_intake_kcal: Some(2200.0),
+        diet_status: Some(DietStatus::Deficit),
+        hrv_rmssd: None,
+    };
+    assert!(checkin.validate().is_ok());
+
+    checkin.fatigue = 0;
+    assert!(checkin.validate().is_err());
+    checkin.fatigue = 8;
+    assert!(checkin.validate().is_err());
+    checkin.fatigue = 3;
+
+    checkin.sleep_quality = 0;
+    assert!(checkin.validate().is_err());
+    checkin.sleep_quality = 2;
+
+    checkin.session_rpe = Some(11);
+    assert!(checkin.validate().is_err());
+    checkin.session_rpe = Some(8);
+
+    checkin.energy_intake_kcal = Some(-10.0);
+    assert!(checkin.validate().is_err());
+    checkin.energy_intake_kcal = Some(2200.0);
+
+    checkin.hrv_rmssd = Some(0.0);
+    assert!(checkin.validate().is_err());
+    checkin.hrv_rmssd = None;
+
+    checkin.date = "27/12/2026".to_string();
+    assert!(checkin.validate().is_err());
+}
+
+fn sample_checkin(
+    day: u32,
+    fatigue: u8,
+    soreness: u8,
+    sleep_quality: u8,
+    stress: u8,
+) -> DailyCheckin {
+    DailyCheckin {
+        date: format!("2026-12-{day:02}"),
+        fatigue,
+        soreness,
+        sleep_quality,
+        stress,
+        session_rpe: None,
+        session_duration_min: None,
+        energy_intake_kcal: None,
+        diet_status: None,
+        hrv_rmssd: None,
+    }
+}
+
+fn sample_inbody(
+    date: &str,
+    weight_kg: f64,
+    smm_kg: f64,
+    body_fat_mass_kg: f64,
+    ecw_ratio: f64,
+) -> InBodyScan {
+    InBodyScan {
+        test_date: date.to_string(),
+        weight_kg,
+        smm_kg,
+        body_fat_mass_kg,
+        pbf_pct: (body_fat_mass_kg / weight_kg) * 100.0,
+        bmi: Some(25.4),
+        ffm_kg: Some(weight_kg - body_fat_mass_kg),
+        tbw_l: Some(47.4),
+        icw_l: Some(30.1),
+        ecw_l: Some(17.3),
+        ecw_ratio: Some(ecw_ratio),
+        bmr_kcal: 1773.0,
+        visceral_fat_level: Some(5),
+        whr: Some(0.86),
+        smi: Some(8.7),
+        inbody_score: Some(86),
+        target_weight_kg: Some(76.4),
+        weight_control_kg: Some(-1.5),
+        fat_control_kg: Some(-1.5),
+        muscle_control_kg: Some(0.0),
+        segmental_lean: SegmentalLean::default(),
+        segmental_fat: SegmentalFat::default(),
+    }
+}
+
+#[test]
+fn multi_flag_zero_variance_hooper_does_not_explode() {
+    let rhr = vec![54.0; 15];
+    let sleep = vec![7.8; 15];
+    let mut checkins: Vec<DailyCheckin> = (1..=14).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    checkins.push(sample_checkin(15, 2, 2, 3, 2));
+    let eval = evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[40.0; 15], 500.0, &[]);
+    assert_eq!(eval.status, ReadinessStatus::Green);
+    let sev = eval
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::DailyHooper)
+        .map(|f| f.severity);
+    assert_eq!(sev, Some(FlagSeverity::Clear));
+}
+
+#[test]
+fn multi_flag_circular_drift_caught_by_hard_ceiling() {
+    let rhr = vec![54.0; 15];
+    let sleep = vec![7.8; 15];
+    let checkins: Vec<DailyCheckin> = (1..=15).map(|d| sample_checkin(d, 6, 2, 2, 2)).collect();
+    let eval = evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[40.0; 15], 500.0, &[]);
+    let sev = eval
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::DailyHooper)
+        .map(|f| f.severity);
+    assert_eq!(sev, Some(FlagSeverity::Warning));
+    assert_eq!(eval.status, ReadinessStatus::Yellow);
+}
+
+#[test]
+fn multi_flag_single_night_rhr_spike_caps_at_yellow() {
+    let mut rhr = vec![53.0; 15];
+    rhr.push(62.0);
+    let sleep = vec![7.8; 16];
+    let checkins: Vec<DailyCheckin> = (1..=16).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    let eval = evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[40.0; 16], 500.0, &[]);
+    assert_eq!(eval.status, ReadinessStatus::Yellow);
+    let sev = eval
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::DailyRhr)
+        .map(|f| f.severity);
+    assert_eq!(sev, Some(FlagSeverity::Warning));
+}
+
+#[test]
+fn multi_flag_independent_domains_trigger_red() {
+    let rhr = vec![54.0; 15];
+    let mut sleep = vec![7.8; 14];
+    sleep.push(5.2);
+    let mut checkins: Vec<DailyCheckin> = (1..=14).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    checkins.push(sample_checkin(15, 6, 2, 2, 2));
+    let eval = evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[40.0; 15], 500.0, &[]);
+    assert_eq!(eval.status, ReadinessStatus::Red);
+
+    let sleep_ok = vec![7.8; 15];
+    let mut extreme_hooper: Vec<DailyCheckin> =
+        (1..=14).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    extreme_hooper.push(sample_checkin(15, 6, 6, 2, 2));
+    let eval2 = evaluate_multi_flag_readiness(
+        &rhr,
+        &sleep_ok,
+        7.5,
+        &extreme_hooper,
+        &[40.0; 15],
+        500.0,
+        &[],
+    );
+    assert_eq!(eval2.status, ReadinessStatus::Red);
+}
+
+#[test]
+fn ewma_and_energy_availability_advisory_never_forces_red() {
+    let series = compute_ewma_series(&[100.0, 200.0], 7);
+    assert!((series[0] - 100.0).abs() < 1e-6);
+    assert!((series[1] - 125.0).abs() < 1e-6);
+
+    let rhr = vec![54.0; 15];
+    let sleep = vec![7.8; 15];
+    let mut checkins: Vec<DailyCheckin> = (1..=15).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    if let Some(last) = checkins.last_mut() {
+        last.energy_intake_kcal = Some(2100.0);
+    }
+    let scans = vec![sample_inbody("2026-11-22", 77.9, 37.3, 13.0, 0.364)];
+    let eval =
+        evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[50.0; 15], 600.0, &scans);
+    assert_eq!(eval.status, ReadinessStatus::Green);
+    assert!(
+        eval.energy_availability
+            .is_some_and(|ea| (ea - (1500.0 / 64.9)).abs() < 0.05)
+    );
+    let sev = eval
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::ContextLoadEa)
+        .map(|f| f.severity);
+    assert_eq!(sev, Some(FlagSeverity::Advisory));
+}
+
+#[test]
+fn inbody_ecw_drift_and_smm_deload_flags() {
+    let mut rhr = vec![53.0; 14];
+    rhr.push(57.0);
+    let sleep = vec![7.8; 15];
+    let checkins: Vec<DailyCheckin> = (1..=15).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    let scans = vec![
+        sample_inbody("2026-12-20", 76.5, 36.2, 12.8, 0.371),
+        sample_inbody("2026-11-22", 77.9, 37.3, 13.0, 0.364),
+    ];
+    let eval =
+        evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[50.0; 15], 500.0, &scans);
+    let sev = eval
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::ChronicInbody)
+        .map(|f| f.severity);
+    assert_eq!(sev, Some(FlagSeverity::Warning));
+    assert_eq!(eval.status, ReadinessStatus::Yellow);
 }

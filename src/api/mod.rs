@@ -87,6 +87,15 @@ pub struct DashboardResponse {
     pub selected: Option<DailySummary>,
     pub trend: Vec<DailySummary>,
     pub available_dates: Vec<String>,
+    pub multi_flag: Option<crate::engine::MultiFlagEvaluation>,
+    pub today_checkin: Option<crate::domain::types::DailyCheckin>,
+    pub ewma_7d_series: Vec<f64>,
+    pub ewma_28d_series: Vec<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CheckinsQuery {
+    days: Option<i64>,
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -100,6 +109,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/xiaomi/logout", post(xiaomi_logout))
         .route("/api/sync", post(trigger_sync))
         .route("/api/dashboard", get(get_dashboard))
+        .route("/api/checkins", get(list_checkins).post(save_checkin))
         .route("/api/inbody", get(list_inbody).post(save_inbody))
         .route(
             "/api/inbody/ocr",
@@ -347,8 +357,41 @@ async fn get_dashboard(
         None => summaries.first().cloned(),
     };
 
+    let mut chronological = summaries.clone();
+    chronological.reverse();
+    let rhr_history: Vec<f64> = chronological.iter().filter_map(|s| s.hr_resting).collect();
+    let sleep_hours_history: Vec<f64> = chronological
+        .iter()
+        .filter(|s| s.sleep_minutes > 0.0)
+        .map(|s| s.sleep_minutes / 60.0)
+        .collect();
+    let daily_loads: Vec<f64> = chronological.iter().map(|s| s.strain_score).collect();
+    let ewma_7d_all = crate::engine::compute_ewma_series(&daily_loads, 7);
+    let ewma_28d_all = crate::engine::compute_ewma_series(&daily_loads, 28);
+    let active_kcal_today = selected.as_ref().map_or(0.0, |s| s.active_kcal);
+
+    let checkins = state.db.list_daily_checkins(30).await.unwrap_or_default();
+    let inbody_scans = state.db.list_inbody_scans().await.unwrap_or_default();
+    let selected_date = selected.as_ref().map(|s| s.date.as_str());
+    let today_checkin = selected_date
+        .and_then(|d| checkins.iter().find(|c| c.date == d).cloned())
+        .or_else(|| checkins.last().cloned());
+
+    let multi_flag = Some(crate::engine::evaluate_multi_flag_readiness(
+        &rhr_history,
+        &sleep_hours_history,
+        7.5,
+        &checkins,
+        &daily_loads,
+        active_kcal_today,
+        &inbody_scans,
+    ));
+
     let mut trend: Vec<DailySummary> = summaries.into_iter().take(14).collect();
     trend.reverse();
+    let keep = trend.len();
+    let ewma_7d_series = ewma_7d_all[ewma_7d_all.len().saturating_sub(keep)..].to_vec();
+    let ewma_28d_series = ewma_28d_all[ewma_28d_all.len().saturating_sub(keep)..].to_vec();
 
     (
         StatusCode::OK,
@@ -357,9 +400,57 @@ async fn get_dashboard(
             selected,
             trend,
             available_dates,
+            multi_flag,
+            today_checkin,
+            ewma_7d_series,
+            ewma_28d_series,
         }),
     )
         .into_response()
+}
+
+async fn list_checkins(
+    State(state): State<AppState>,
+    Query(query): Query<CheckinsQuery>,
+) -> impl IntoResponse {
+    let days = query.days.unwrap_or(30).clamp(1, 365);
+    match state.db.list_daily_checkins(days).await {
+        Ok(checkins) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "checkins": checkins })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn save_checkin(
+    State(state): State<AppState>,
+    Json(checkin): Json<crate::domain::types::DailyCheckin>,
+) -> impl IntoResponse {
+    if let Err(msg) = checkin.validate() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response();
+    }
+    match state.db.upsert_daily_checkin(&checkin).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "saved": true, "checkin": checkin })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn list_inbody(State(state): State<AppState>) -> impl IntoResponse {
