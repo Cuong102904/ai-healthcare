@@ -108,6 +108,19 @@ impl Database {
                 payload_json TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )",
+            "CREATE TABLE IF NOT EXISTS daily_checkins (
+                date DATE PRIMARY KEY,
+                fatigue SMALLINT NOT NULL CHECK (fatigue BETWEEN 1 AND 7),
+                soreness SMALLINT NOT NULL CHECK (soreness BETWEEN 1 AND 7),
+                sleep_quality SMALLINT NOT NULL CHECK (sleep_quality BETWEEN 1 AND 7),
+                stress SMALLINT NOT NULL CHECK (stress BETWEEN 1 AND 7),
+                session_rpe SMALLINT CHECK (session_rpe BETWEEN 1 AND 10),
+                session_duration_min INTEGER CHECK (session_duration_min >= 0),
+                energy_intake_kcal DOUBLE PRECISION CHECK (energy_intake_kcal >= 0),
+                diet_status TEXT CHECK (diet_status IN ('deficit', 'maintenance', 'surplus')),
+                hrv_rmssd DOUBLE PRECISION CHECK (hrv_rmssd > 0),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )",
         ] {
             sqlx::query(ddl).execute(&self.pool).await?;
         }
@@ -501,5 +514,87 @@ impl Database {
             scans.push(serde_json::from_str::<InBodyScan>(&raw)?);
         }
         Ok(scans)
+    }
+
+    pub async fn upsert_daily_checkin(
+        &self,
+        checkin: &crate::domain::types::DailyCheckin,
+    ) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO daily_checkins (
+                date, fatigue, soreness, sleep_quality, stress,
+                session_rpe, session_duration_min, energy_intake_kcal,
+                diet_status, hrv_rmssd, updated_at
+            ) VALUES ($1::DATE, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+            ON CONFLICT (date) DO UPDATE SET
+                fatigue = EXCLUDED.fatigue,
+                soreness = EXCLUDED.soreness,
+                sleep_quality = EXCLUDED.sleep_quality,
+                stress = EXCLUDED.stress,
+                session_rpe = EXCLUDED.session_rpe,
+                session_duration_min = EXCLUDED.session_duration_min,
+                energy_intake_kcal = EXCLUDED.energy_intake_kcal,
+                diet_status = EXCLUDED.diet_status,
+                hrv_rmssd = EXCLUDED.hrv_rmssd,
+                updated_at = NOW()",
+        )
+        .bind(&checkin.date)
+        .bind(i16::from(checkin.fatigue))
+        .bind(i16::from(checkin.soreness))
+        .bind(i16::from(checkin.sleep_quality))
+        .bind(i16::from(checkin.stress))
+        .bind(checkin.session_rpe.map(i16::from))
+        .bind(
+            checkin
+                .session_duration_min
+                .and_then(|v| i32::try_from(v).ok()),
+        )
+        .bind(checkin.energy_intake_kcal)
+        .bind(checkin.diet_status.map(|d| d.as_str()))
+        .bind(checkin.hrv_rmssd)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_daily_checkins(
+        &self,
+        days: i64,
+    ) -> Result<Vec<crate::domain::types::DailyCheckin>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT date::TEXT AS date_str, fatigue, soreness, sleep_quality, stress,
+                    session_rpe, session_duration_min, energy_intake_kcal,
+                    diet_status, hrv_rmssd
+             FROM daily_checkins
+             ORDER BY date DESC
+             LIMIT $1",
+        )
+        .bind(days.clamp(1, 365))
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let fatigue: i16 = r.get("fatigue");
+            let soreness: i16 = r.get("soreness");
+            let sleep_quality: i16 = r.get("sleep_quality");
+            let stress: i16 = r.get("stress");
+            let session_rpe: Option<i16> = r.get("session_rpe");
+            let session_duration_min: Option<i32> = r.get("session_duration_min");
+            let diet_raw: Option<String> = r.get("diet_status");
+            out.push(crate::domain::types::DailyCheckin {
+                date: r.get("date_str"),
+                fatigue: u8::try_from(fatigue).unwrap_or(1),
+                soreness: u8::try_from(soreness).unwrap_or(1),
+                sleep_quality: u8::try_from(sleep_quality).unwrap_or(1),
+                stress: u8::try_from(stress).unwrap_or(1),
+                session_rpe: session_rpe.and_then(|v| u8::try_from(v).ok()),
+                session_duration_min: session_duration_min.and_then(|v| u32::try_from(v).ok()),
+                energy_intake_kcal: r.get("energy_intake_kcal"),
+                diet_status: crate::domain::types::DietStatus::parse_opt(diet_raw.as_deref()),
+                hrv_rmssd: r.get("hrv_rmssd"),
+            });
+        }
+        out.reverse();
+        Ok(out)
     }
 }

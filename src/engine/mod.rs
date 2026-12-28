@@ -837,3 +837,324 @@ fn evaluate_readiness(
 
     (status, confidence, reasons)
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MultiFlagEvaluation {
+    pub status: ReadinessStatus,
+    pub flags: Vec<crate::domain::types::ReadinessFlag>,
+    pub calibration: crate::domain::types::CalibrationStatus,
+    pub ewma_7d: f64,
+    pub ewma_28d: f64,
+    pub energy_availability: Option<f64>,
+}
+
+pub fn compute_ewma_series(daily_loads: &[f64], window_days: usize) -> Vec<f64> {
+    if daily_loads.is_empty() {
+        return Vec::new();
+    }
+    // SCIENCE: Williams et al. (2017) BJSM — EWMA decay constant lambda = 2 / (N + 1)
+    let lambda = 2.0 / (window_days.max(1) as f64 + 1.0);
+    let mut out = Vec::with_capacity(daily_loads.len());
+    let mut prev = daily_loads[0];
+    out.push(prev);
+    for &load in &daily_loads[1..] {
+        let next = load * lambda + (1.0 - lambda) * prev;
+        out.push(next);
+        prev = next;
+    }
+    out
+}
+
+pub fn evaluate_multi_flag_readiness(
+    rhr_history: &[f64],
+    sleep_hours_history: &[f64],
+    sleep_target_hours: f64,
+    checkins: &[crate::domain::types::DailyCheckin],
+    daily_loads: &[f64],
+    active_kcal_today: f64,
+    inbody_scans: &[crate::domain::types::InBodyScan],
+) -> MultiFlagEvaluation {
+    use crate::domain::types::{CalibrationStatus, FlagDomain, FlagSeverity, ReadinessFlag};
+
+    // SCIENCE: Buchheit (2014) & Plews et al. (2013) — 14-day minimum rolling baseline, SD floors prevent discrete Z-score explosion
+    const BASELINE_TARGET_DAYS: usize = 14;
+    const Z_THRESHOLD: f64 = 1.5;
+    const SD_FLOOR_RHR: f64 = 2.0;
+    const SD_FLOOR_HOOPER: f64 = 0.75;
+    // SCIENCE: Van Dongen et al. (2003) Sleep — cumulative sleep restriction ceiling
+    const SLEEP_HARD_CEILING_H: f64 = 5.5;
+    const SLEEP_DEBT_7D_WARNING_H: f64 = 5.0;
+    // SCIENCE: Mountjoy et al. (2023) IOC REDs Consensus — male low energy availability reference (<25 kcal/kg FFM/day)
+    const EA_MALE_THRESHOLD: f64 = 25.0;
+    // SCIENCE: Multi-frequency BIA EIMD studies (2024, PMC11229765) — ECW/TBW drift thresholds
+    const ECW_EARLY_DRIFT: f64 = 0.006;
+    const ECW_HIGH_DRIFT: f64 = 0.010;
+    const ECW_UPPER_NORM: f64 = 0.390;
+
+    let mut flags = Vec::new();
+    let days_collected = checkins.len().max(rhr_history.len());
+    let calibration = CalibrationStatus {
+        is_calibrating: days_collected < BASELINE_TARGET_DAYS,
+        days_collected,
+        target_days: BASELINE_TARGET_DAYS,
+    };
+
+    let mut rhr_active = false;
+    let mut rhr_elevated_for_inbody = false;
+    if let Some(&today_rhr) = rhr_history.last() {
+        let prior = &rhr_history[..rhr_history.len().saturating_sub(1)];
+        let (mean, sd) = mean_and_sd(prior);
+        let sd_eff = sd.max(SD_FLOOR_RHR);
+        let z = if prior.len() >= 3 {
+            (today_rhr - mean) / sd_eff
+        } else {
+            0.0
+        };
+        if prior.len() >= 7 && z > Z_THRESHOLD {
+            rhr_active = true;
+            rhr_elevated_for_inbody = true;
+            flags.push(ReadinessFlag {
+                id: "daily_rhr".to_string(),
+                domain: FlagDomain::DailyRhr,
+                label: "Nocturnal RHR".to_string(),
+                severity: FlagSeverity::Warning,
+                value_summary: format!("{today_rhr:.1} bpm (+{:.1} SD)", z),
+                detail: format!("Elevated above personal baseline ({mean:.1} bpm). Single-night PPG spike capped at Yellow."),
+                citation: "Plews et al. (2013); Buchheit (2014)".to_string(),
+            });
+        } else {
+            if prior.len() >= 3 && today_rhr - mean >= 3.0 {
+                rhr_elevated_for_inbody = true;
+            }
+            flags.push(ReadinessFlag {
+                id: "daily_rhr".to_string(),
+                domain: FlagDomain::DailyRhr,
+                label: "Nocturnal RHR".to_string(),
+                severity: FlagSeverity::Clear,
+                value_summary: format!("{today_rhr:.1} bpm"),
+                detail: if prior.len() < 7 {
+                    format!("Calibrating baseline ({}/14 days).", prior.len())
+                } else {
+                    format!("Within personal baseline ({mean:.1} bpm).")
+                },
+                citation: "Plews et al. (2013); Buchheit (2014)".to_string(),
+            });
+        }
+    }
+
+    let mut sleep_active = false;
+    if let Some(&today_sleep) = sleep_hours_history.last() {
+        let recent_7 = &sleep_hours_history[sleep_hours_history.len().saturating_sub(7)..];
+        let debt_7d: f64 = recent_7
+            .iter()
+            .map(|&h| (sleep_target_hours - h).max(0.0))
+            .sum();
+        if today_sleep < SLEEP_HARD_CEILING_H || debt_7d >= SLEEP_DEBT_7D_WARNING_H {
+            sleep_active = true;
+            flags.push(ReadinessFlag {
+                id: "daily_sleep".to_string(),
+                domain: FlagDomain::DailySleep,
+                label: "Cumulative Sleep Debt".to_string(),
+                severity: FlagSeverity::Warning,
+                value_summary: format!("{today_sleep:.1}h (7d debt {debt_7d:.1}h)"),
+                detail: format!("Below {SLEEP_HARD_CEILING_H:.1}h ceiling or 7-day debt >= {SLEEP_DEBT_7D_WARNING_H:.1}h."),
+                citation: "Van Dongen et al. (2003) Sleep; NSF".to_string(),
+            });
+        } else {
+            flags.push(ReadinessFlag {
+                id: "daily_sleep".to_string(),
+                domain: FlagDomain::DailySleep,
+                label: "Cumulative Sleep Debt".to_string(),
+                severity: FlagSeverity::Clear,
+                value_summary: format!("{today_sleep:.1}h (7d debt {debt_7d:.1}h)"),
+                detail: format!(
+                    "Sleep duration and 7-day debt within target ({sleep_target_hours:.1}h/night)."
+                ),
+                citation: "Van Dongen et al. (2003) Sleep; NSF".to_string(),
+            });
+        }
+    }
+
+    let mut hooper_active = false;
+    let mut hooper_extreme_count = 0usize;
+    if let Some(today) = checkins.last() {
+        let prior = &checkins[..checkins.len().saturating_sub(1)];
+        let subscales: [(&str, u8, Vec<f64>); 4] = [
+            (
+                "Fatigue",
+                today.fatigue,
+                prior.iter().map(|c| f64::from(c.fatigue)).collect(),
+            ),
+            (
+                "Soreness",
+                today.soreness,
+                prior.iter().map(|c| f64::from(c.soreness)).collect(),
+            ),
+            (
+                "Sleep Quality",
+                today.sleep_quality,
+                prior.iter().map(|c| f64::from(c.sleep_quality)).collect(),
+            ),
+            (
+                "Stress",
+                today.stress,
+                prior.iter().map(|c| f64::from(c.stress)).collect(),
+            ),
+        ];
+        let mut breached = Vec::new();
+        for (name, val, hist) in subscales {
+            let hard_breach = val >= 6;
+            if hard_breach {
+                hooper_extreme_count += 1;
+            }
+            let z_breach = if hist.len() >= 7 && val >= 4 {
+                let (m, s) = mean_and_sd(&hist);
+                (f64::from(val) - m) / s.max(SD_FLOOR_HOOPER) > Z_THRESHOLD
+            } else {
+                false
+            };
+            if hard_breach || z_breach {
+                breached.push(format!("{name} {val}/7"));
+            }
+        }
+        if !breached.is_empty() {
+            hooper_active = true;
+            flags.push(ReadinessFlag {
+                id: "daily_hooper".to_string(),
+                domain: FlagDomain::DailyHooper,
+                label: "Hooper Subscales".to_string(),
+                severity: if hooper_extreme_count >= 2 {
+                    FlagSeverity::Critical
+                } else {
+                    FlagSeverity::Warning
+                },
+                value_summary: breached.join(", "),
+                detail: "Independent subscale breach (1=best, 7=worst) against personal baseline or >=6/7 ceiling.".to_string(),
+                citation: "Saw, Main & Gastin (2016) BJSM".to_string(),
+            });
+        } else {
+            flags.push(ReadinessFlag {
+                id: "daily_hooper".to_string(),
+                domain: FlagDomain::DailyHooper,
+                label: "Hooper Subscales".to_string(),
+                severity: FlagSeverity::Clear,
+                value_summary: format!(
+                    "F:{} S:{} Q:{} St:{}",
+                    today.fatigue, today.soreness, today.sleep_quality, today.stress
+                ),
+                detail: "All 4 independent Hooper subscales within personal baseline.".to_string(),
+                citation: "Saw, Main & Gastin (2016) BJSM".to_string(),
+            });
+        }
+    }
+
+    let ewma_7d = compute_ewma_series(daily_loads, 7)
+        .last()
+        .copied()
+        .unwrap_or(0.0);
+    let ewma_28d = compute_ewma_series(daily_loads, 28)
+        .last()
+        .copied()
+        .unwrap_or(0.0);
+
+    let ffm_kg = inbody_scans
+        .first()
+        .and_then(|s| s.ffm_kg.or(Some(s.weight_kg - s.body_fat_mass_kg)))
+        .filter(|&v| v > 20.0);
+    let energy_availability = checkins
+        .last()
+        .and_then(|c| c.energy_intake_kcal)
+        .zip(ffm_kg)
+        .map(|(ei, ffm)| (ei - active_kcal_today) / ffm);
+
+    if let Some(ea) = energy_availability {
+        let low_ea = ea < EA_MALE_THRESHOLD;
+        flags.push(ReadinessFlag {
+            id: "context_ea".to_string(),
+            domain: FlagDomain::ContextLoadEa,
+            label: "Energy Availability (EA)".to_string(),
+            severity: if low_ea {
+                FlagSeverity::Advisory
+            } else {
+                FlagSeverity::Clear
+            },
+            value_summary: format!("{ea:.1} kcal/kg FFM"),
+            detail: if low_ea {
+                format!("Below {EA_MALE_THRESHOLD:.0} kcal/kg FFM/day advisory threshold (IOC 2023 REDs). Advisory only.")
+            } else {
+                format!("Adequate energy availability (EWMA 7d: {ewma_7d:.1} / 28d: {ewma_28d:.1}).")
+            },
+            citation: "Mountjoy et al. (2023) IOC REDs; Williams et al. (2017)".to_string(),
+        });
+    }
+
+    let mut chronic_inbody_active = false;
+    if inbody_scans.len() >= 2 {
+        let latest = &inbody_scans[0];
+        let prev = &inbody_scans[1];
+        let mut issues = Vec::new();
+        if let (Some(ecw_now), Some(ecw_prev)) = (latest.ecw_ratio, prev.ecw_ratio) {
+            let delta = ecw_now - ecw_prev;
+            if ecw_now > ECW_UPPER_NORM || delta >= ECW_HIGH_DRIFT {
+                issues.push(format!("ECW/TBW high drift ({ecw_now:.3}, +{delta:.3})"));
+            } else if delta >= ECW_EARLY_DRIFT && rhr_elevated_for_inbody {
+                issues.push(format!(
+                    "ECW/TBW early drift ({ecw_now:.3}, +{delta:.3}) + rising RHR"
+                ));
+            }
+        }
+        let smm_loss = prev.smm_kg - latest.smm_kg;
+        let fat_loss = prev.body_fat_mass_kg - latest.body_fat_mass_kg;
+        if smm_loss > 0.5 && smm_loss > fat_loss.max(0.0) {
+            issues.push(format!(
+                "SMM loss ({smm_loss:.1} kg) exceeds fat loss ({fat_loss:.1} kg) — Deload advised"
+            ));
+        }
+        if !issues.is_empty() {
+            chronic_inbody_active = true;
+            flags.push(ReadinessFlag {
+                id: "chronic_inbody".to_string(),
+                domain: FlagDomain::ChronicInbody,
+                label: "InBody Longitudinal".to_string(),
+                severity: FlagSeverity::Warning,
+                value_summary: issues.join("; "),
+                detail: "Longitudinal BIA check for EIMD fluid retention and muscle preservation."
+                    .to_string(),
+                citation: "Multi-frequency BIA EIMD (2024, PMC11229765)".to_string(),
+            });
+        } else {
+            flags.push(ReadinessFlag {
+                id: "chronic_inbody".to_string(),
+                domain: FlagDomain::ChronicInbody,
+                label: "InBody Longitudinal".to_string(),
+                severity: FlagSeverity::Clear,
+                value_summary: format!(
+                    "SMM {:.1} kg, ECW {:.3}",
+                    latest.smm_kg,
+                    latest.ecw_ratio.unwrap_or(0.0)
+                ),
+                detail: "Longitudinal ECW/TBW and SMM trends are stable.".to_string(),
+                citation: "Multi-frequency BIA EIMD (2024, PMC11229765)".to_string(),
+            });
+        }
+    }
+
+    let daily_domain_count =
+        usize::from(rhr_active) + usize::from(sleep_active) + usize::from(hooper_active);
+    let status = if daily_domain_count >= 2 || hooper_extreme_count >= 2 {
+        ReadinessStatus::Red
+    } else if daily_domain_count == 1 || chronic_inbody_active {
+        ReadinessStatus::Yellow
+    } else {
+        ReadinessStatus::Green
+    };
+
+    MultiFlagEvaluation {
+        status,
+        flags,
+        calibration,
+        ewma_7d,
+        ewma_28d,
+        energy_availability,
+    }
+}
