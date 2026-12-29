@@ -597,4 +597,18 @@ impl Database {
         out.reverse();
         Ok(out)
     }
+
+    pub async fn list_workout_records(&self, limit: i64) -> Result<Vec<String>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT payload_json
+             FROM raw_records
+             WHERE record_type = 'mi_sport_record'
+             ORDER BY start_time DESC
+             LIMIT $1",
+        )
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| r.get("payload_json")).collect())
+    }
 }

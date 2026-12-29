@@ -89,6 +89,7 @@ pub struct DashboardResponse {
     pub available_dates: Vec<String>,
     pub multi_flag: Option<crate::engine::MultiFlagEvaluation>,
     pub today_checkin: Option<crate::domain::types::DailyCheckin>,
+    pub workout_kcal_today: f64,
     pub ewma_7d_series: Vec<f64>,
     pub ewma_28d_series: Vec<f64>,
 }
@@ -110,6 +111,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sync", post(trigger_sync))
         .route("/api/dashboard", get(get_dashboard))
         .route("/api/checkins", get(list_checkins).post(save_checkin))
+        .route("/api/workouts", get(list_workouts))
         .route("/api/inbody", get(list_inbody).post(save_inbody))
         .route(
             "/api/inbody/ocr",
@@ -363,6 +365,37 @@ async fn get_dashboard(
     let ewma_7d_all = crate::engine::compute_ewma_series(&all_daily_loads, 7);
     let ewma_28d_all = crate::engine::compute_ewma_series(&all_daily_loads, 28);
     let active_kcal_today = selected.as_ref().map_or(0.0, |s| s.active_kcal);
+    let selected_date_str = selected.as_ref().map(|s| s.date.as_str()).unwrap_or("");
+    let workout_kcal_today: f64 = state
+        .db
+        .list_workout_records(60)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .filter_map(|item| {
+            let inner: serde_json::Value = item
+                .get("value")
+                .and_then(|v| v.as_str())
+                .and_then(|s| serde_json::from_str(s).ok())?;
+            let ts = inner
+                .get("start_time")
+                .or_else(|| item.get("time"))
+                .and_then(|v| v.as_i64())?;
+            let dt = chrono::DateTime::from_timestamp(ts + 7 * 3600, 0)?;
+            let d_str = dt.format("%Y-%m-%d").to_string();
+            if d_str == selected_date_str {
+                inner.get("calories").and_then(|v| v.as_f64())
+            } else {
+                None
+            }
+        })
+        .sum();
+    let eee_for_ea = if workout_kcal_today > 0.0 {
+        workout_kcal_today
+    } else {
+        active_kcal_today
+    };
 
     let checkins = state.db.list_daily_checkins(30).await.unwrap_or_default();
     let inbody_scans = state.db.list_inbody_scans().await.unwrap_or_default();
@@ -408,7 +441,7 @@ async fn get_dashboard(
         7.5,
         &checkins_upto,
         &daily_loads,
-        active_kcal_today,
+        eee_for_ea,
         &scans_upto,
     ));
 
@@ -427,6 +460,7 @@ async fn get_dashboard(
             available_dates,
             multi_flag,
             today_checkin,
+            workout_kcal_today,
             ewma_7d_series,
             ewma_28d_series,
         }),
@@ -476,6 +510,105 @@ async fn save_checkin(
         )
             .into_response(),
     }
+}
+
+async fn list_workouts(State(state): State<AppState>) -> impl IntoResponse {
+    let raw_list = match state.db.list_workout_records(100).await {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    let mut workouts = Vec::with_capacity(raw_list.len());
+    for raw in raw_list {
+        let Ok(item) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let category = item
+            .get("key")
+            .or_else(|| item.get("category"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("workout")
+            .to_string();
+        let inner: serde_json::Value = item
+            .get("value")
+            .and_then(|v| v.as_str())
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or(serde_json::Value::Null);
+        let start_ts = inner
+            .get("start_time")
+            .or_else(|| item.get("time"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let duration_sec = inner.get("duration").and_then(|v| v.as_i64()).unwrap_or(0);
+        let avg_hr = inner.get("avg_hrm").and_then(|v| v.as_f64());
+        let max_hr = inner.get("max_hrm").and_then(|v| v.as_f64());
+        let min_hr = inner.get("min_hrm").and_then(|v| v.as_f64());
+        let calories = inner
+            .get("calories")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let steps = inner.get("steps").and_then(|v| v.as_i64()).unwrap_or(0);
+        let distance_m = inner
+            .get("distance")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let z_relax = inner
+            .get("hrm_sooth_relax_duration")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let z_warmup = inner
+            .get("hrm_warm_up_duration")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let z_fatburn = inner
+            .get("hrm_fat_burning_duration")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let z_aerobic = inner
+            .get("hrm_aerobic_duration")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let z_anaerobic = inner
+            .get("hrm_anaerobic_duration")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let z_extreme = inner
+            .get("hrm_extreme_duration")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+
+        workouts.push(serde_json::json!({
+            "category": category,
+            "start_time": start_ts,
+            "duration_min": (duration_sec as f64 / 60.0),
+            "avg_hr": avg_hr,
+            "max_hr": max_hr,
+            "min_hr": min_hr,
+            "calories": calories,
+            "steps": steps,
+            "distance_m": distance_m,
+            "hr_zones_sec": {
+                "relax": z_relax,
+                "warmup": z_warmup,
+                "fat_burn": z_fatburn,
+                "aerobic": z_aerobic,
+                "anaerobic": z_anaerobic,
+                "extreme": z_extreme,
+            }
+        }));
+    }
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "workouts": workouts })),
+    )
+        .into_response()
 }
 
 async fn list_inbody(State(state): State<AppState>) -> impl IntoResponse {

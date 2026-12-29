@@ -219,18 +219,24 @@ pub async fn sync_xiaomi_cloud(
         if sport_pages > 20 {
             break;
         }
+        let nk_val = if sport_next_key.is_empty() {
+            Value::Null
+        } else {
+            Value::String(sport_next_key.clone())
+        };
         let data_payload = serde_json::json!({
             "start_time": start_secs,
             "end_time": now_secs,
-            "next_key": sport_next_key,
+            "next_key": nk_val,
             "limit": 50,
+            "reverse": true,
         })
         .to_string();
 
         let (mut status, mut body) = signed_get(
             &client,
             &session,
-            "/app/v1/sport/get_sport_records_by_time",
+            "/app/v1/data/get_sport_records_by_time",
             &data_payload,
         )
         .await?;
@@ -241,7 +247,7 @@ pub async fn sync_xiaomi_cloud(
             let retried = signed_get(
                 &client,
                 &session,
-                "/app/v1/sport/get_sport_records_by_time",
+                "/app/v1/data/get_sport_records_by_time",
                 &data_payload,
             )
             .await?;
@@ -255,7 +261,11 @@ pub async fn sync_xiaomi_cloud(
 
         let list = body
             .get("result")
-            .and_then(|r| r.get("list").or_else(|| r.get("data_list")))
+            .and_then(|r| {
+                r.get("sport_records")
+                    .or_else(|| r.get("list"))
+                    .or_else(|| r.get("data_list"))
+            })
             .and_then(Value::as_array);
 
         if let Some(items) = list {
