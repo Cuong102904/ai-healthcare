@@ -803,6 +803,18 @@
     @media (max-width: 640px) {
       .seg-fat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
+    dialog::backdrop { background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px); }
+    .workout-row { transition: background 0.15s ease; }
+    .workout-row:hover, .workout-row:focus-visible { background: rgba(56, 189, 248, 0.08); outline: none; }
+    .period-btn { min-height: 44px; padding: 8px 14px; font-size: 0.78rem; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.15s ease; }
+    #inbodyTab button { min-height: 44px; }
+    #inbodyTab .info-tip { min-height: 22px; padding: 0; position: relative; }
+    #inbodyTab .info-tip::after { content: ''; position: absolute; inset: -11px; }
+    .workout-cards-mobile { display: none; }
+    @media (max-width: 640px) {
+      .workout-table-desktop { display: none; }
+      .workout-cards-mobile { display: flex; flex-direction: column; gap: 10px; }
+    }
   </style>
 </head>
 <body>
@@ -929,6 +941,59 @@
     </div>
 
     <div id="inbodyTab" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+        <div class="tabs-bar" id="inbodySubTabs" style="margin:0;padding:3px;gap:4px;">
+          <button type="button" class="period-btn active" data-sub="training" style="background:rgba(6,182,212,0.18);color:#38bdf8;border:1px solid rgba(6,182,212,0.4);">Training History</button>
+          <button type="button" class="period-btn" data-sub="inbody" style="background:transparent;color:var(--muted);border:1px solid transparent;">InBody 570</button>
+        </div>
+      </div>
+
+      <div id="trainingSubView">
+        <section class="card">
+          <div class="card-kicker" style="margin-bottom:12px;flex-wrap:wrap;gap:10px;">
+            <span>Training History (Mi Fitness Workouts)</span>
+            <span class="pill" id="workoutCountPill">Loading...</span>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+            <div class="tabs-bar" id="workoutPeriodTabs" style="margin:0;padding:3px;gap:3px;">
+              <button type="button" class="period-btn active" data-period="week" style="background:rgba(6,182,212,0.18);color:#38bdf8;border:1px solid rgba(6,182,212,0.4);">Week</button>
+              <button type="button" class="period-btn" data-period="month" style="background:transparent;color:var(--muted);border:1px solid transparent;">Month</button>
+              <button type="button" class="period-btn" data-period="year" style="background:transparent;color:var(--muted);border:1px solid transparent;">Year</button>
+              <button type="button" class="period-btn" data-period="all" style="background:transparent;color:var(--muted);border:1px solid transparent;">All</button>
+            </div>
+
+            <div id="workoutCalNav" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="wdPrevBtn" aria-label="Previous period" style="min-height:40px;min-width:40px;padding:0 10px;">◀</button>
+              <span id="wdRangeLabel" class="mono" style="font-size:0.84rem;font-weight:600;color:var(--text);min-width:150px;text-align:center;">--</span>
+              <button type="button" id="wdNextBtn" aria-label="Next period" style="min-height:40px;min-width:40px;padding:0 10px;">▶</button>
+              <input type="date" id="wdDateJump" aria-label="Jump to date" style="min-height:40px;padding:4px 8px;font-size:0.78rem;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;" />
+              <button type="button" id="wdTodayBtn" style="min-height:40px;padding:0 12px;font-size:0.78rem;">Current</button>
+            </div>
+          </div>
+
+          <div id="workoutSportFilters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;"></div>
+          <div id="workoutSummaryStrip" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-bottom:14px;"></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px;">
+            <div class="chart-box" style="height:210px;"><canvas id="workoutVolumeChart" role="img" aria-label="Workout duration and calories burned bar chart for selected period"></canvas></div>
+            <div class="chart-box" style="height:210px;"><canvas id="workoutCategoryChart" role="img" aria-label="Workout time distribution by sport category donut chart"></canvas></div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.74rem;color:var(--muted);margin-bottom:10px;align-items:center;">
+            <span style="font-weight:600;color:var(--text);">HR Zones:</span>
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#64748b;margin-right:4px;"></span>Relax</span>
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#38bdf8;margin-right:4px;"></span>Warm-up</span>
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#10b981;margin-right:4px;"></span>Fat Burn</span>
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#f59e0b;margin-right:4px;"></span>Aerobic</span>
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#f97316;margin-right:4px;"></span>Anaerobic</span>
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#ef4444;margin-right:4px;"></span>Extreme</span>
+          </div>
+
+          <div id="workoutsRoot"></div>
+        </section>
+      </div>
+
+      <div id="inbodySubView" style="display:none;">
       <section class="card" style="margin-bottom: 18px;">
         <div class="card-kicker" style="margin-bottom:10px;">
           <span>InBody 570 Scans</span>
@@ -955,6 +1020,7 @@
             <div class="form-row"><label>Visceral Fat</label><input type="number" id="ibVisceral" /></div>
             <div class="form-row"><label>Right Arm Lean (kg)</label><input type="number" step="0.01" id="ibRa" /></div>
             <div class="form-row"><label>Left Arm Lean (kg)</label><input type="number" step="0.01" id="ibLa" /></div>
+            <div class="form-row"><label>Trunk Lean (kg)</label><input type="number" step="0.01" id="ibTr" /></div>
             <div class="form-row"><label>Right Leg Lean (kg)</label><input type="number" step="0.01" id="ibRl" /></div>
             <div class="form-row"><label>Left Leg Lean (kg)</label><input type="number" step="0.01" id="ibLl" /></div>
             <div class="form-row"><label>Right Arm Fat (kg)</label><input type="number" step="0.1" id="ibFatRa" /></div>
@@ -973,6 +1039,14 @@
         </form>
       </section>
       <div id="inbodyRoot"></div>
+      </div>
+      <dialog id="workoutDetailDialog" style="max-width:560px;width:92vw;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 id="wdTitle" style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:1.1rem;">Workout Details</h3>
+          <button type="button" id="wdCloseBtn" style="min-height:40px;padding:4px 14px;">Close</button>
+        </div>
+        <div id="wdBody"></div>
+      </dialog>
     </div>
   </div>
 
@@ -1545,9 +1619,364 @@
             sleepHistoryChart.update('none');
           });
         }
-        if (tab === 'inbody') loadInbodyScans();
+        if (tab === 'inbody') { loadInbodyScans(); loadWorkouts(); }
       });
     });
+
+    let cachedWorkouts = [];
+    let workoutVolumeChart = null;
+    let workoutCategoryChart = null;
+    let activeWorkoutPeriod = 'week';
+    let activeWorkoutSport = 'all';
+    let workoutAnchorDate = new Date();
+
+    function fmtWorkoutCat(c) {
+      return String(c || 'workout').replace(/_/g, ' ').replace(/\b\w/g, m => m.toUpperCase());
+    }
+    function fmtWorkoutTime(ts) {
+      if (!ts) return '--';
+      return new Date(ts * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 16);
+    }
+
+    function openWorkoutDetail(w) {
+      const dlg = document.getElementById('workoutDetailDialog');
+      const title = document.getElementById('wdTitle');
+      const body = document.getElementById('wdBody');
+      if (!dlg || !body) return;
+      title.textContent = `${fmtWorkoutCat(w.category)} — ${fmtWorkoutTime(w.start_time)}`;
+      const z = w.hr_zones_sec || {};
+      const segs = [
+        { k: 'Relax', v: z.relax || 0, c: '#64748b' },
+        { k: 'Warm-up', v: z.warmup || 0, c: '#38bdf8' },
+        { k: 'Fat Burn', v: z.fat_burn || 0, c: '#10b981' },
+        { k: 'Aerobic', v: z.aerobic || 0, c: '#f59e0b' },
+        { k: 'Anaerobic', v: z.anaerobic || 0, c: '#f97316' },
+        { k: 'Extreme', v: z.extreme || 0, c: '#ef4444' },
+      ];
+      const zTotal = Math.max(1, segs.reduce((a, s) => a + s.v, 0));
+      const zoneRows = segs.map(s => {
+        const pct = (s.v / zTotal * 100).toFixed(1);
+        const mins = (s.v / 60).toFixed(1);
+        return `
+          <div style="display:grid;grid-template-columns:84px 1fr 78px;align-items:center;gap:10px;margin-bottom:8px;font-size:0.82rem;">
+            <span style="color:var(--muted);">${s.k}</span>
+            <div style="height:8px;border-radius:4px;background:rgba(255,255,255,0.06);overflow:hidden;">
+              <div style="width:${pct}%;height:100%;background:${s.c};"></div>
+            </div>
+            <span class="mono" style="text-align:right;">${mins}m (${Math.round(pct)}%)</span>
+          </div>
+        `;
+      }).join('');
+      const distStr = w.distance_m > 0 ? `${(w.distance_m / 1000).toFixed(2)} km` : '--';
+      body.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-bottom:16px;">
+          <div class="mini-box"><div class="mini-label">Duration</div><div class="mini-val">${w.duration_min.toFixed(1)} min</div></div>
+          <div class="mini-box"><div class="mini-label">Calories</div><div class="mini-val">${Math.round(w.calories)} kcal</div></div>
+          <div class="mini-box"><div class="mini-label">Avg / Max HR</div><div class="mini-val" style="color:#38bdf8;">${w.avg_hr ? Math.round(w.avg_hr) : '--'} / ${w.max_hr ? Math.round(w.max_hr) : '--'}</div></div>
+          <div class="mini-box"><div class="mini-label">Min HR</div><div class="mini-val">${w.min_hr ? Math.round(w.min_hr) : '--'} bpm</div></div>
+          <div class="mini-box"><div class="mini-label">Steps</div><div class="mini-val">${(w.steps || 0).toLocaleString()}</div></div>
+          <div class="mini-box"><div class="mini-label">Distance</div><div class="mini-val">${distStr}</div></div>
+        </div>
+        <div style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:10px;">Heart Rate Zone Breakdown</div>
+        ${zoneRows}
+      `;
+      dlg.showModal();
+    }
+
+    function getIsoWeekBounds(refDate) {
+      const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+      const day = (d.getDay() + 6) % 7;
+      const start = new Date(d);
+      start.setDate(d.getDate() - day);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setDate(start.getDate() + 6);
+      end.setHours(23, 59, 59, 999);
+      return { start, end };
+    }
+
+    function getWorkoutPeriodRange() {
+      const d = workoutAnchorDate;
+      if (activeWorkoutPeriod === 'week') {
+        const { start, end } = getIsoWeekBounds(d);
+        const fmt = (x) => x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        return { startSec: Math.floor(start.getTime() / 1000), endSec: Math.floor(end.getTime() / 1000), label: `${fmt(start)} – ${fmt(end)}, ${end.getFullYear()}` };
+      }
+      if (activeWorkoutPeriod === 'month') {
+        const start = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
+        const end = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+        return { startSec: Math.floor(start.getTime() / 1000), endSec: Math.floor(end.getTime() / 1000), label: start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) };
+      }
+      if (activeWorkoutPeriod === 'year') {
+        const start = new Date(d.getFullYear(), 0, 1, 0, 0, 0, 0);
+        const end = new Date(d.getFullYear(), 11, 31, 23, 59, 59, 999);
+        return { startSec: Math.floor(start.getTime() / 1000), endSec: Math.floor(end.getTime() / 1000), label: String(d.getFullYear()) };
+      }
+      return { startSec: 0, endSec: Number.MAX_SAFE_INTEGER, label: 'All Time' };
+    }
+
+    function renderWorkoutsList() {
+      const root = document.getElementById('workoutsRoot');
+      const pill = document.getElementById('workoutCountPill');
+      const strip = document.getElementById('workoutSummaryStrip');
+      const rangeLbl = document.getElementById('wdRangeLabel');
+      const calNav = document.getElementById('workoutCalNav');
+      const sportBar = document.getElementById('workoutSportFilters');
+      const jumpInput = document.getElementById('wdDateJump');
+      if (!root) return;
+
+      const { startSec, endSec, label } = getWorkoutPeriodRange();
+      if (rangeLbl) rangeLbl.textContent = label;
+      if (calNav) calNav.style.display = activeWorkoutPeriod === 'all' ? 'none' : 'flex';
+      if (jumpInput) jumpInput.value = workoutAnchorDate.toLocaleDateString('sv-SE');
+
+      const inPeriod = cachedWorkouts.filter(w => (w.start_time || 0) >= startSec && (w.start_time || 0) <= endSec);
+      if (sportBar) {
+        const cats = [...new Set(cachedWorkouts.map(w => w.category || 'workout'))];
+        const chips = ['all', ...cats].map(c => {
+          const on = activeWorkoutSport === c;
+          const lbl = c === 'all' ? 'All Sports' : fmtWorkoutCat(c);
+          return `<button type="button" class="sport-chip" data-sport="${c}" style="min-height:36px;padding:4px 12px;border-radius:999px;font-size:0.76rem;cursor:pointer;background:${on ? 'rgba(6,182,212,0.18)' : 'rgba(255,255,255,0.03)'};color:${on ? '#38bdf8' : 'var(--muted)'};border:1px solid ${on ? 'rgba(6,182,212,0.45)' : 'var(--border)'};">${lbl}</button>`;
+        }).join('');
+        sportBar.innerHTML = chips;
+        sportBar.querySelectorAll('.sport-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeWorkoutSport = btn.getAttribute('data-sport');
+            renderWorkoutsList();
+          });
+        });
+      }
+
+      const filtered = activeWorkoutSport === 'all' ? inPeriod : inPeriod.filter(w => (w.category || 'workout') === activeWorkoutSport);
+      if (pill) pill.textContent = `${filtered.length} sessions`;
+      if (strip) {
+        const totalMin = filtered.reduce((a, w) => a + (w.duration_min || 0), 0);
+        const totalKcal = filtered.reduce((a, w) => a + (w.calories || 0), 0);
+        const hrs = filtered.map(w => w.avg_hr).filter(v => v != null && v > 0);
+        const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
+        strip.innerHTML = `
+          <div class="mini-box"><div class="mini-label">Sessions</div><div class="mini-val">${filtered.length}</div></div>
+          <div class="mini-box"><div class="mini-label">Total Time</div><div class="mini-val">${(totalMin / 60).toFixed(1)} h <span style="font-size:0.72rem;color:var(--muted);">(${Math.round(totalMin)}m)</span></div></div>
+          <div class="mini-box"><div class="mini-label">Total Burn</div><div class="mini-val">${Math.round(totalKcal).toLocaleString()} kcal</div></div>
+          <div class="mini-box"><div class="mini-label">Avg HR</div><div class="mini-val" style="color:#38bdf8;">${avgHr ? avgHr + ' bpm' : '--'}</div></div>
+        `;
+      }
+      if (!filtered.length) {
+        if (workoutVolumeChart) { workoutVolumeChart.destroy(); workoutVolumeChart = null; }
+        if (workoutCategoryChart) { workoutCategoryChart.destroy(); workoutCategoryChart = null; }
+        root.innerHTML = `<div style="font-size:0.84rem;color:var(--muted);padding:14px 0;">No workouts recorded in <b>${label}</b>. Use ◀ / ▶ or switch period to browse other dates.</div>`;
+        return;
+      }
+
+      const catCanvas = document.getElementById('workoutCategoryChart');
+      if (catCanvas && typeof Chart !== 'undefined') {
+        const byCat = {};
+        filtered.forEach(w => {
+          const k = fmtWorkoutCat(w.category);
+          byCat[k] = (byCat[k] || 0) + (w.duration_min || 0);
+        });
+        const cLabels = Object.keys(byCat);
+        const cData = cLabels.map(k => Number(byCat[k].toFixed(1)));
+        const palette = ['#06b6d4', '#10b981', '#f59e0b', '#a855f7', '#f97316', '#ef4444', '#38bdf8'];
+        if (workoutCategoryChart) workoutCategoryChart.destroy();
+        workoutCategoryChart = new Chart(catCanvas, {
+          type: 'doughnut',
+          data: {
+            labels: cLabels,
+            datasets: [{ data: cData, backgroundColor: cLabels.map((_, i) => palette[i % palette.length]), borderWidth: 0 }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '62%',
+            plugins: {
+              legend: { position: 'right', labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 10 } },
+              tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${ctx.raw} min` } },
+            },
+          },
+        });
+      }
+
+      const volCanvas = document.getElementById('workoutVolumeChart');
+      if (volCanvas && typeof Chart !== 'undefined') {
+        const asc = [...filtered].reverse();
+        const vLabels = asc.map(w => fmtWorkoutTime(w.start_time).slice(5, 16));
+        if (workoutVolumeChart) workoutVolumeChart.destroy();
+        workoutVolumeChart = new Chart(volCanvas, {
+          type: 'bar',
+          data: {
+            labels: vLabels,
+            datasets: [
+              { label: 'Duration (min)', data: asc.map(w => Number((w.duration_min || 0).toFixed(1))), backgroundColor: 'rgba(6,182,212,0.75)', borderRadius: 5, yAxisID: 'y' },
+              { label: 'Calories (kcal)', data: asc.map(w => Math.round(w.calories || 0)), type: 'line', borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: 0.3, pointRadius: 3, yAxisID: 'y1' },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, maxRotation: 35 } },
+              y: { position: 'left', beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' }, title: { display: true, text: 'min', color: '#38bdf8', font: { size: 10 } }, ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } } },
+              y1: { position: 'right', beginAtZero: true, grid: { display: false }, title: { display: true, text: 'kcal', color: '#f59e0b', font: { size: 10 } }, ticks: { color: '#f59e0b', font: { family: 'JetBrains Mono', size: 10 } } },
+            },
+          },
+        });
+      }
+
+      const buildBar = (w) => {
+        const z = w.hr_zones_sec || {};
+        const zTotal = Math.max(1, (z.relax||0)+(z.warmup||0)+(z.fat_burn||0)+(z.aerobic||0)+(z.anaerobic||0)+(z.extreme||0));
+        const segs = [
+          { k: 'Relax', v: z.relax||0, c: '#64748b' },
+          { k: 'Warm-up', v: z.warmup||0, c: '#38bdf8' },
+          { k: 'Fat Burn', v: z.fat_burn||0, c: '#10b981' },
+          { k: 'Aerobic', v: z.aerobic||0, c: '#f59e0b' },
+          { k: 'Anaerobic', v: z.anaerobic||0, c: '#f97316' },
+          { k: 'Extreme', v: z.extreme||0, c: '#ef4444' },
+        ];
+        return segs.filter(s => s.v > 0).map(s => `<div title="${s.k}: ${Math.round(s.v/60)}m" style="width:${(s.v/zTotal*100).toFixed(1)}%;background:${s.c};height:8px;"></div>`).join('') || '<div style="width:100%;height:8px;"></div>';
+      };
+
+      const rows = filtered.map((w, idx) => {
+        const hrStr = w.avg_hr ? `${Math.round(w.avg_hr)} avg / ${Math.round(w.max_hr || 0)} max` : '--';
+        return `
+          <tr class="workout-row" tabindex="0" role="button" data-widx="${idx}" style="border-bottom:1px solid var(--border);cursor:pointer;">
+            <td class="mono" style="padding:10px 8px;white-space:nowrap;">${fmtWorkoutTime(w.start_time)}</td>
+            <td style="padding:10px 8px;font-weight:600;color:var(--text);">${fmtWorkoutCat(w.category)}</td>
+            <td class="mono" style="padding:10px 8px;">${w.duration_min.toFixed(0)} min</td>
+            <td class="mono" style="padding:10px 8px;color:#38bdf8;">${hrStr} <span style="color:var(--muted);font-size:0.75rem;">bpm</span></td>
+            <td class="mono" style="padding:10px 8px;">${Math.round(w.calories)} kcal</td>
+            <td style="padding:10px 8px;min-width:120px;"><div style="display:flex;border-radius:4px;overflow:hidden;background:rgba(255,255,255,0.06);">${buildBar(w)}</div></td>
+            <td style="padding:10px 8px;text-align:right;"><button type="button" style="min-height:40px;padding:4px 12px;font-size:0.78rem;">View</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      const cards = filtered.map((w, idx) => {
+        const hrStr = w.avg_hr ? `${Math.round(w.avg_hr)} / ${Math.round(w.max_hr || 0)} bpm` : '--';
+        return `
+          <div class="workout-row mini-box" tabindex="0" role="button" data-widx="${idx}" style="cursor:pointer;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="color:var(--text);font-size:0.9rem;">${fmtWorkoutCat(w.category)}</strong>
+              <span class="mono" style="font-size:0.76rem;color:var(--muted);">${fmtWorkoutTime(w.start_time)}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:8px;">
+              <span class="mono">${w.duration_min.toFixed(0)} min</span>
+              <span class="mono" style="color:#38bdf8;">${hrStr}</span>
+              <span class="mono">${Math.round(w.calories)} kcal</span>
+            </div>
+            <div style="display:flex;border-radius:4px;overflow:hidden;background:rgba(255,255,255,0.06);">${buildBar(w)}</div>
+          </div>
+        `;
+      }).join('');
+
+      root.innerHTML = `
+        <div class="workout-table-desktop" style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border);color:var(--muted);text-align:left;font-size:0.74rem;text-transform:uppercase;">
+                <th style="padding:8px;">Date &amp; Time</th>
+                <th style="padding:8px;">Workout</th>
+                <th style="padding:8px;">Duration</th>
+                <th style="padding:8px;">Heart Rate</th>
+                <th style="padding:8px;">Calories</th>
+                <th style="padding:8px;">HR Zones</th>
+                <th style="padding:8px;text-align:right;">Detail</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <div class="workout-cards-mobile">${cards}</div>
+      `;
+
+      root.querySelectorAll('.workout-row').forEach(el => {
+        const trigger = () => {
+          const i = parseInt(el.getAttribute('data-widx'), 10);
+          if (filtered[i]) openWorkoutDetail(filtered[i]);
+        };
+        el.addEventListener('click', trigger);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trigger(); } });
+      });
+    }
+
+    (function initWorkoutControls() {
+      const subBar = document.getElementById('inbodySubTabs');
+      if (subBar) {
+        subBar.querySelectorAll('button[data-sub]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const sub = btn.getAttribute('data-sub');
+            document.getElementById('trainingSubView').style.display = sub === 'training' ? 'block' : 'none';
+            document.getElementById('inbodySubView').style.display = sub === 'inbody' ? 'block' : 'none';
+            subBar.querySelectorAll('button[data-sub]').forEach(b => {
+              const on = b === btn;
+              b.classList.toggle('active', on);
+              b.style.background = on ? 'rgba(6,182,212,0.18)' : 'transparent';
+              b.style.color = on ? '#38bdf8' : 'var(--muted)';
+              b.style.borderColor = on ? 'rgba(6,182,212,0.4)' : 'transparent';
+            });
+            if (sub === 'inbody' && cachedInbodyScans.length) renderInbodyTab(cachedInbodyScans, latestDaySummary);
+          });
+        });
+      }
+
+      const bar = document.getElementById('workoutPeriodTabs');
+      if (bar) {
+        bar.querySelectorAll('button[data-period]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeWorkoutPeriod = btn.getAttribute('data-period');
+            bar.querySelectorAll('button[data-period]').forEach(b => {
+              const on = b === btn;
+              b.classList.toggle('active', on);
+              b.style.background = on ? 'rgba(6,182,212,0.18)' : 'transparent';
+              b.style.color = on ? '#38bdf8' : 'var(--muted)';
+              b.style.borderColor = on ? 'rgba(6,182,212,0.4)' : 'transparent';
+            });
+            renderWorkoutsList();
+          });
+        });
+      }
+
+      const shiftPeriod = (dir) => {
+        const d = new Date(workoutAnchorDate);
+        if (activeWorkoutPeriod === 'week') d.setDate(d.getDate() + dir * 7);
+        else if (activeWorkoutPeriod === 'month') d.setMonth(d.getMonth() + dir);
+        else if (activeWorkoutPeriod === 'year') d.setFullYear(d.getFullYear() + dir);
+        workoutAnchorDate = d;
+        renderWorkoutsList();
+      };
+      const prevBtn = document.getElementById('wdPrevBtn');
+      const nextBtn = document.getElementById('wdNextBtn');
+      const todayBtn = document.getElementById('wdTodayBtn');
+      const jumpInput = document.getElementById('wdDateJump');
+      if (prevBtn) prevBtn.addEventListener('click', () => shiftPeriod(-1));
+      if (nextBtn) nextBtn.addEventListener('click', () => shiftPeriod(1));
+      if (todayBtn) todayBtn.addEventListener('click', () => { workoutAnchorDate = new Date(); renderWorkoutsList(); });
+      if (jumpInput) jumpInput.addEventListener('change', (e) => {
+        if (e.target.value) {
+          workoutAnchorDate = new Date(e.target.value + 'T12:00:00');
+          renderWorkoutsList();
+        }
+      });
+
+      const closeBtn = document.getElementById('wdCloseBtn');
+      const dlg = document.getElementById('workoutDetailDialog');
+      if (closeBtn && dlg) closeBtn.addEventListener('click', () => dlg.close());
+    })();
+
+    async function loadWorkouts() {
+      const root = document.getElementById('workoutsRoot');
+      if (!root) return;
+      try {
+        const res = await fetch('/api/workouts');
+        const data = await res.json();
+        cachedWorkouts = data.workouts || [];
+        renderWorkoutsList();
+      } catch (e) {
+        root.innerHTML = `<div style="color:#ef4444;font-size:0.82rem;">Failed to load workouts: ${e.message}</div>`;
+      }
+    }
 
     async function loadInbodyScans() {
       const res = await fetch('/api/inbody');
@@ -1563,9 +1992,30 @@
         return;
       }
       const s = scans[0];
-      const activeKcal = day ? Math.round(day.active_kcal || 0) : 0;
-      const partialTag = day && day.is_partial_day ? ' (partial day)' : '';
-      const unifiedTdee = Math.round(s.bmr_kcal + activeKcal);
+      const fullDays = (window.__lastDash?.trend || []).filter(d => !d.is_partial_day && (d.active_kcal || 0) > 0);
+      const activeKcal = fullDays.length
+        ? Math.round(fullDays.reduce((acc, d) => acc + d.active_kcal, 0) / fullDays.length)
+        : (day ? Math.round(day.active_kcal || 0) : 0);
+      const partialTag = fullDays.length
+        ? ` (${fullDays.length}d full-day avg)`
+        : (day && day.is_partial_day ? ' (partial day)' : '');
+      const unifiedTdee = Math.round((s.bmr_kcal + activeKcal) / 0.90);
+      const trainingDays = fullDays.filter(d => (d.strain_score || 0) >= 40);
+      const restDays = fullDays.filter(d => (d.strain_score || 0) < 40);
+      const sessionsPerWeek = fullDays.length ? (trainingDays.length / fullDays.length) * 7 : 0;
+      const neatBaseline = restDays.length >= 2
+        ? Math.round(restDays.reduce((acc, d) => acc + d.active_kcal, 0) / restDays.length)
+        : Math.round(activeKcal * 0.45);
+      const estEee = Math.max(0, activeKcal - neatBaseline);
+      const eaFloor = s.ffm_kg ? Math.round(30 * s.ffm_kg + estEee) : Math.round(s.bmr_kcal);
+      const safeCutFloor = Math.max(Math.round(s.bmr_kcal), eaFloor);
+      const defaultGoal = (s.fat_control_kg || 0) < -0.5 && (s.muscle_control_kg || 0) >= -0.2
+        ? 'recomp'
+        : (s.muscle_control_kg || 0) > 0.5 ? 'bulk' : 'maintenance';
+      const selectedGoal = localStorage.getItem('aih_training_goal') || defaultGoal;
+      const cutTarget = Math.max(safeCutFloor, Math.max(unifiedTdee - 500, Math.round(unifiedTdee * 0.86)));
+      const recompTarget = Math.max(safeCutFloor, Math.round(unifiedTdee * 0.94));
+      const bulkTarget = Math.round(unifiedTdee * 1.07);
       const ecwStatus = !s.ecw_ratio ? 'N/A' : s.ecw_ratio <= 0.390 && s.ecw_ratio >= 0.360 ? 'Normal' : s.ecw_ratio > 0.390 ? 'High (Inflammation/Fatigue)' : 'Low (<0.360)';
       const leanPbfLimit = currentProfile && currentProfile.sex === 'female' ? 28 : 20;
       const bodyClass = (s.bmi >= 25 && s.pbf_pct < leanPbfLimit && (s.smi || 0) >= 8.0)
@@ -1576,26 +2026,69 @@
       const armDiff = (seg.right_arm_kg && seg.left_arm_kg) ? Math.abs(seg.right_arm_kg - seg.left_arm_kg) / Math.max(seg.right_arm_kg, seg.left_arm_kg) * 100 : null;
       const legDiff = (seg.right_leg_kg && seg.left_leg_kg) ? Math.abs(seg.right_leg_kg - seg.left_leg_kg) / Math.max(seg.right_leg_kg, seg.left_leg_kg) * 100 : null;
 
-      const trainingNotes = [];
-      if ((s.fat_control_kg || 0) < -0.5 && (s.muscle_control_kg || 0) >= -0.2) {
-        trainingNotes.push(`Lean Cut / Recomp: target ~${Math.max(1500, unifiedTdee - 300)} kcal/day (${Math.round(s.weight_kg * 2.0)}g protein/day) to shed ${Math.abs(s.fat_control_kg)} kg fat while preserving ${s.smm_kg} kg SMM.`);
-      } else if ((s.muscle_control_kg || 0) > 0.5) {
-        trainingNotes.push(`Lean Bulk: target ~${unifiedTdee + 250} kcal/day with progressive overload.`);
-      } else {
-        trainingNotes.push(`Maintenance: target ~${unifiedTdee} kcal/day (${Math.round(s.weight_kg * 1.8)}g protein/day).`);
-      }
+      const goalConfig = {
+        cut: {
+          label: 'Lean Cut',
+          kcal: cutTarget,
+          delta: `−14% • Floor ≥ ${safeCutFloor}`,
+          protein: Math.round(s.ffm_kg ? s.ffm_kg * 2.5 : s.weight_kg * 2.2),
+          protSub: s.ffm_kg ? '2.5 g/kg FFM' : '2.2 g/kg BW',
+          color: 'var(--amber)',
+        },
+        recomp: {
+          label: 'Recomp',
+          kcal: recompTarget,
+          delta: `−6% vs ${unifiedTdee} TDEE`,
+          protein: Math.round(s.weight_kg * 2.2),
+          protSub: '2.2 g/kg BW',
+          color: 'var(--cyan)',
+        },
+        maintenance: {
+          label: 'Maintain',
+          kcal: unifiedTdee,
+          delta: '100% TDEE',
+          protein: Math.round(s.weight_kg * 1.9),
+          protSub: '1.9 g/kg BW',
+          color: 'var(--text)',
+        },
+        bulk: {
+          label: 'Lean Bulk',
+          kcal: bulkTarget,
+          delta: `+7% vs ${unifiedTdee} TDEE`,
+          protein: Math.round(s.weight_kg * 2.0),
+          protSub: '2.0 g/kg BW',
+          color: 'var(--green)',
+        },
+      };
+      const activeGoal = goalConfig[selectedGoal] || goalConfig.recomp;
+      const statusRows = [];
       if (armDiff !== null) {
-        trainingNotes.push(`Upper Symmetry (RA ${seg.right_arm_kg} vs LA ${seg.left_arm_kg} kg): ${armDiff.toFixed(1)}% diff — ${armDiff < 5 ? 'Balanced' : 'Add unilateral dumbbell work'}.`);
+        const ok = armDiff < 5;
+        statusRows.push({
+          title: 'Upper Symmetry',
+          detail: `RA ${seg.right_arm_kg} vs LA ${seg.left_arm_kg} kg`,
+          badge: `${armDiff.toFixed(1)}% • ${ok ? 'Balanced' : 'Unilateral work'}`,
+          color: ok ? 'var(--green)' : 'var(--amber)',
+        });
       }
       if (legDiff !== null) {
-        trainingNotes.push(`Lower Symmetry (RL ${seg.right_leg_kg} vs LL ${seg.left_leg_kg} kg): ${legDiff.toFixed(1)}% diff — ${legDiff < 5 ? 'Balanced' : 'Add Bulgarian split squats / single-leg press'}.`);
+        const ok = legDiff < 5;
+        statusRows.push({
+          title: 'Lower Symmetry',
+          detail: `RL ${seg.right_leg_kg} vs LL ${seg.left_leg_kg} kg`,
+          badge: `${legDiff.toFixed(1)}% • ${ok ? 'Balanced' : 'Single-leg work'}`,
+          color: ok ? 'var(--green)' : 'var(--amber)',
+        });
       }
-      if (s.ecw_ratio && s.ecw_ratio > 0.390) {
-        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is elevated (>0.390): prioritize deload, sleep, and electrolytes.`);
-      } else if (s.ecw_ratio && s.ecw_ratio < 0.360) {
-        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is below 0.360: monitor hydration and sodium intake.`);
-      } else if (s.ecw_ratio) {
-        trainingNotes.push(`ECW Ratio ${s.ecw_ratio.toFixed(3)} is optimal (0.360–0.390): good cellular hydration & low systemic inflammation.`);
+      if (s.ecw_ratio) {
+        const high = s.ecw_ratio > 0.390;
+        const low = s.ecw_ratio < 0.360;
+        statusRows.push({
+          title: 'ECW Hydration',
+          detail: high ? 'Elevated (>0.390) — prioritize deload & electrolytes' : low ? 'Below 0.360 — monitor hydration & sodium' : 'Optimal cellular hydration (0.360–0.390)',
+          badge: `${s.ecw_ratio.toFixed(3)} • ${high ? 'Elevated' : low ? 'Low' : 'Optimal'}`,
+          color: high ? 'var(--red)' : low ? 'var(--amber)' : 'var(--green)',
+        });
       }
 
       const historyRows = scans.map((row, idx) => {
@@ -1647,7 +2140,7 @@
           <div class="card">
             <div class="card-kicker"><span>Daily Burn (TDEE) <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Total Daily Energy Expenditure = InBody Basal Metabolic Rate (calories burned at rest from your lean mass) + active calories tracked by your Xiaomi watch.">?</button></span><span class="pill">BMR + Active</span></div>
             <div class="metric-big">${unifiedTdee} <span style="font-size:0.9rem;color:var(--muted);">kcal</span></div>
-            <div class="metric-sub">BMR ${Math.round(s.bmr_kcal)} + Active ${activeKcal} kcal${partialTag}</div>
+            <div class="metric-sub">BMR ${Math.round(s.bmr_kcal)} + Active ${activeKcal} + 10% TEF${partialTag}</div>
           </div>
           <div class="card">
             <div class="card-kicker"><span>Muscle &amp; Body Fat <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="SMM (Skeletal Muscle Mass) is the weight of muscle you can build through training. PBF (Percent Body Fat) is the share of your total weight that is fat (healthy male: 10–20%, female: 18–28%). SMI is muscle mass relative to height.">?</button></span><span class="pill">SMI ${s.smi ?? '—'}</span></div>
@@ -1676,13 +2169,39 @@
             </div>`}
           </div>
           <div class="card">
-            <div class="card-kicker">
-              <span>Recovery &amp; Training Direction <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Rule-based recommendations derived from your latest InBody fat/muscle control targets, left-right limb symmetry, and ECW hydration ratio.">?</button></span>
-              <span class="pill">Rule-Based</span>
+            <div class="card-kicker" style="flex-wrap:wrap;gap:8px;">
+              <span>Recovery &amp; Training Direction <button type="button" class="info-tip" aria-label="Metric explanation" data-tip="Rule-based recommendations using your selected goal, full-day average TDEE (+10% TEF), IOC REDs EA>=30 floor (EEE separated from NEAT), limb symmetry, and ECW ratio.">?</button></span>
+              <div id="trainingGoalGroup" style="display:inline-flex;gap:4px;background:var(--surface-2);padding:3px;border-radius:999px;border:1px solid var(--border);">
+                ${Object.entries(goalConfig).map(([k, cfg]) => `<button type="button" data-goal="${k}" style="border:none;border-radius:999px;padding:4px 10px;font-size:0.72rem;font-weight:600;cursor:pointer;background:${selectedGoal === k ? 'var(--cyan)' : 'transparent'};color:${selectedGoal === k ? '#07090d' : 'var(--muted)'};transition:all .15s;">${cfg.label}</button>`).join('')}
+              </div>
             </div>
-            <ul class="reason-list">
-              ${trainingNotes.map(n => `<li>${escHtml(n)}</li>`).join('')}
-            </ul>
+            <div class="mini-stats" style="margin-top:12px;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
+              <div class="mini-box">
+                <div class="mini-label">Daily Target</div>
+                <div class="mini-val" style="color:${activeGoal.color};font-size:1.15rem;">${activeGoal.kcal.toLocaleString()} <span style="font-size:0.72rem;color:var(--muted);">kcal</span></div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">${activeGoal.delta}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Protein Target</div>
+                <div class="mini-val" style="color:var(--green);font-size:1.15rem;">${activeGoal.protein} <span style="font-size:0.72rem;color:var(--muted);">g/d</span></div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">${activeGoal.protSub}</div>
+              </div>
+              <div class="mini-box">
+                <div class="mini-label">Training (${fullDays.length}d)</div>
+                <div class="mini-val" style="color:var(--amber);font-size:1.15rem;">${sessionsPerWeek.toFixed(1)} <span style="font-size:0.72rem;color:var(--muted);">d/wk</span></div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-top:2px;">NEAT ${neatBaseline} • EEE ${estEee}</div>
+              </div>
+            </div>
+            <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+              ${statusRows.map(r => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid var(--border);">
+                  <div>
+                    <div style="font-size:0.8rem;font-weight:600;color:var(--text);">${escHtml(r.title)}</div>
+                    <div style="font-size:0.73rem;color:var(--muted);">${escHtml(r.detail)}</div>
+                  </div>
+                  <span style="font-size:0.72rem;font-weight:600;color:${r.color};white-space:nowrap;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,0.04);border:1px solid ${r.color}40;">${escHtml(r.badge)}</span>
+                </div>`).join('')}
+            </div>
           </div>
         </section>
 
@@ -1712,6 +2231,13 @@
           </div>
         </section>
       `;
+
+      document.querySelectorAll('#trainingGoalGroup button[data-goal]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          localStorage.setItem('aih_training_goal', btn.dataset.goal);
+          renderInbodyTab(scans, day);
+        });
+      });
 
       const chrono = [...scans].reverse();
       if (inbodyTrendChart) { inbodyTrendChart.destroy(); inbodyTrendChart = null; }
@@ -1842,6 +2368,7 @@
       document.getElementById('ibVisceral').value = d.visceral_fat_level ?? '';
       document.getElementById('ibRa').value = d.segmental_lean?.right_arm_kg ?? '';
       document.getElementById('ibLa').value = d.segmental_lean?.left_arm_kg ?? '';
+      document.getElementById('ibTr').value = d.segmental_lean?.trunk_kg ?? '';
       document.getElementById('ibRl').value = d.segmental_lean?.right_leg_kg ?? '';
       document.getElementById('ibLl').value = d.segmental_lean?.left_leg_kg ?? '';
       document.getElementById('ibFatRa').value = d.segmental_fat?.right_arm_kg ?? '';
@@ -1940,7 +2467,7 @@
         segmental_lean: {
           right_arm_kg: numOrNull('ibRa'),
           left_arm_kg: numOrNull('ibLa'),
-          trunk_kg: lastOcrRaw?.segmental_lean?.trunk_kg ?? null,
+          trunk_kg: numOrNull('ibTr'),
           right_leg_kg: numOrNull('ibRl'),
           left_leg_kg: numOrNull('ibLl'),
         },
@@ -2041,19 +2568,22 @@
         `<div class="tier-seg ${s.step_tier === t.key ? 'active' : ''}">${t.label}</div>`
       ).join('');
 
+      const restZoneHours = ((s.hr_zones.z0_below_50 || 0) / 60).toFixed(1);
       const zones = [
-        { name: 'Z0 <50%', val: s.hr_zones.z0_below_50, color: '#475569' },
         { name: 'Z1 50-60', val: s.hr_zones.z1_50_60, color: '#38bdf8' },
         { name: 'Z2 60-70', val: s.hr_zones.z2_60_70, color: '#10b981' },
         { name: 'Z3 70-80', val: s.hr_zones.z3_70_80, color: '#f59e0b' },
         { name: 'Z4 80-90', val: s.hr_zones.z4_80_90, color: '#f97316' },
         { name: 'Z5 90%+', val: s.hr_zones.z5_90_plus, color: '#ef4444' },
       ];
-      const totalZoneMin = Math.max(0.01, zones.reduce((acc, z) => acc + z.val, 0));
-      const zoneBarHtml = zones
-        .filter(z => z.val > 0)
-        .map(z => `<div style="width:${(z.val / totalZoneMin * 100).toFixed(2)}%;background:${z.color}"></div>`)
-        .join('');
+      const totalActiveZoneMin = zones.reduce((acc, z) => acc + z.val, 0);
+      const totalZoneMin = Math.max(0.01, totalActiveZoneMin);
+      const zoneBarHtml = totalActiveZoneMin > 0
+        ? zones
+            .filter(z => z.val > 0)
+            .map(z => `<div style="width:${(z.val / totalZoneMin * 100).toFixed(2)}%;background:${z.color}"></div>`)
+            .join('')
+        : `<div style="width:100%;background:rgba(255,255,255,0.06);"></div>`;
       const zoneRowsHtml = zones.map(z => `
         <div class="zone-row">
           <span class="zone-name">${z.name}</span>
@@ -2122,20 +2652,29 @@
 
           <div class="card">
             <div class="card-kicker">
-              <span>Daily Strain ${infoTip('Measures total cardiovascular effort across the day on a 0–100 scale based on how long and how high your heart rate rose above rest.')}</span>
+              <span>Cardio Strain (HR-Based) ${infoTip('Measures cardiovascular effort (0–100) from heart rate above rest. Accurate for badminton/running; strength/gym sessions create muscular load not fully captured by HR — log Session RPE in Morning Check-in for gym load.')}</span>
+              <span class="pill">Active Total: ${s.active_kcal.toFixed(0)} kcal</span>
             </div>
             <div class="hero-body">
               ${ringSvg(s.strain_score, strainColor, s.strain_score.toFixed(1), strainLabel)}
-              <div class="hero-details">
+              <div class="hero-details" style="flex:1;">
                 <div class="hero-title">${strainLabel} Load</div>
-                <div class="mini-stats">
+                <div class="mini-stats" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));">
                   <div class="mini-box">
-                    <div class="mini-label">Active Burn</div>
-                    <div class="mini-val">${s.active_kcal.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">kcal</span></div>
+                    <div class="mini-label">Workout Burn (EAT)</div>
+                    <div class="mini-val" style="color:#38bdf8;">${Math.round(data.workout_kcal_today || 0)} <span style="font-size:0.7rem;color:var(--muted)">kcal</span></div>
                   </div>
                   <div class="mini-box">
-                    <div class="mini-label">Workout</div>
+                    <div class="mini-label">Daily Move (NEAT)</div>
+                    <div class="mini-val">${Math.max(0, Math.round(s.active_kcal - (data.workout_kcal_today || 0)))} <span style="font-size:0.7rem;color:var(--muted)">kcal</span></div>
+                  </div>
+                  <div class="mini-box">
+                    <div class="mini-label">Workout Time</div>
                     <div class="mini-val">${s.exercise_minutes.toFixed(0)} <span style="font-size:0.7rem;color:var(--muted)">min</span></div>
+                  </div>
+                  <div class="mini-box">
+                    <div class="mini-label">EWMA 7d / 28d</div>
+                    <div class="mini-val">${mf ? mf.ewma_7d.toFixed(0) : '--'} <span style="font-size:0.7rem;color:var(--muted)">/ ${mf ? mf.ewma_28d.toFixed(0) : '--'}</span></div>
                   </div>
                 </div>
               </div>
@@ -2182,7 +2721,8 @@
 
           <div class="card">
             <div class="card-kicker">
-              <span>HR Intensity Zones ${infoTip('Minutes spent in each heart-rate zone today, from light recovery up to peak effort, scaled to your age and resting heart rate.')}</span>
+              <span>Active HR Zones (Z1–Z5) ${infoTip('Active heart-rate zones above 50% HRmax. Sedentary/sleep time (Z0) is separated into the badge so desk time does not drown out your workout zones.')}</span>
+              <span class="pill">Rest (Z0): ${restZoneHours}h • Active: ${totalActiveZoneMin.toFixed(0)}m</span>
             </div>
             <div class="zone-bar">${zoneBarHtml}</div>
             ${zoneRowsHtml}

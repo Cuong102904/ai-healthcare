@@ -486,3 +486,31 @@ fn inbody_ecw_drift_and_smm_deload_flags() {
     assert_eq!(sev, Some(FlagSeverity::Warning));
     assert_eq!(eval.status, ReadinessStatus::Yellow);
 }
+
+#[test]
+fn exponential_decay_sleep_debt_reduces_with_recovery_sleep() {
+    let rhr = vec![54.0; 15];
+    let checkins: Vec<DailyCheckin> = (1..=15).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+
+    let restricted = vec![6.0; 6];
+    let eval_debt =
+        evaluate_multi_flag_readiness(&rhr, &restricted, 7.5, &checkins, &[40.0; 15], 500.0, &[]);
+    let sev_debt = eval_debt
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::DailySleep)
+        .map(|f| f.severity);
+    assert_eq!(sev_debt, Some(FlagSeverity::Warning));
+
+    let mut recovered = restricted;
+    recovered.extend([9.0, 9.0, 9.0]);
+    let eval_recovered =
+        evaluate_multi_flag_readiness(&rhr, &recovered, 7.5, &checkins, &[40.0; 15], 500.0, &[]);
+    let sev_recovered = eval_recovered
+        .flags
+        .iter()
+        .find(|f| f.domain == FlagDomain::DailySleep)
+        .map(|f| f.severity);
+    assert_eq!(sev_recovered, Some(FlagSeverity::Clear));
+    assert_eq!(eval_recovered.status, ReadinessStatus::Green);
+}

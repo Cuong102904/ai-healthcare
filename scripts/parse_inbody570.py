@@ -163,11 +163,18 @@ def parse_inbody570(image_path: str) -> dict:
         pbf_pct = round((bfm_kg / weight_kg) * 100.0, 1)
 
     # 5. Segmental Lean Analysis (require decimals to skip integer ruler ticks)
-    ra_kg = nearest_num_right(find_anchor("rightarm", 0.0, 0.18, 0.50, 0.62), dx_max=0.55, dy_tol=0.025, min_val=1, max_val=12, decimal_only=True)
-    la_kg = nearest_num_right(find_anchor("leftarm", 0.0, 0.18, 0.54, 0.66), dx_max=0.55, dy_tol=0.025, min_val=1, max_val=12, decimal_only=True)
-    tr_kg = nearest_num_right(find_anchor("trunk", 0.0, 0.18, 0.58, 0.70), dx_max=0.55, dy_tol=0.025, min_val=10, max_val=55, decimal_only=True)
-    rl_kg = nearest_num_right(find_anchor("rightleg", 0.0, 0.18, 0.62, 0.74), dx_max=0.55, dy_tol=0.025, min_val=3, max_val=22, decimal_only=True)
-    ll_kg = nearest_num_right(find_anchor("leftleg", 0.0, 0.18, 0.66, 0.78), dx_max=0.55, dy_tol=0.025, min_val=3, max_val=22, decimal_only=True)
+    ra_anchor = find_anchor("rightarm", 0.0, 0.18, 0.50, 0.62)
+    la_anchor = find_anchor("leftarm", 0.0, 0.18, 0.54, 0.66)
+    tr_anchor = find_anchor("trunk", 0.0, 0.18, 0.55, 0.72)
+    rl_anchor = find_anchor("rightleg", 0.0, 0.18, 0.62, 0.74)
+    ll_anchor = find_anchor("leftleg", 0.0, 0.18, 0.66, 0.78)
+    if tr_anchor is None and la_anchor and rl_anchor:
+        tr_anchor = {"nx": la_anchor["nx"], "ny": (la_anchor["ny"] + rl_anchor["ny"]) / 2.0}
+    ra_kg = nearest_num_right(ra_anchor, dx_max=0.60, dy_tol=0.025, min_val=1, max_val=12, decimal_only=True)
+    la_kg = nearest_num_right(la_anchor, dx_max=0.60, dy_tol=0.025, min_val=1, max_val=12, decimal_only=True)
+    tr_kg = nearest_num_right(tr_anchor, dx_max=0.65, dy_tol=0.030, min_val=10, max_val=55, decimal_only=True)
+    rl_kg = nearest_num_right(rl_anchor, dx_max=0.60, dy_tol=0.025, min_val=3, max_val=22, decimal_only=True)
+    ll_kg = nearest_num_right(ll_anchor, dx_max=0.60, dy_tol=0.025, min_val=3, max_val=22, decimal_only=True)
 
     # 6. ECW Ratio (direct or ECW / TBW identity)
     ecw_rulers = {0.320, 0.340, 0.360, 0.380, 0.390, 0.400, 0.410, 0.420, 0.430, 0.440, 0.450}
