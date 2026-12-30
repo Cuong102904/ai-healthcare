@@ -36,3 +36,6 @@ docker compose up -d
 cargo run
 ```
 Open `http://localhost:8080`, sign in with your Xiaomi account (2-step 2FA), and click **Sync Today** or **Sync 30d**.
+
+## Attribution
+- Exercise catalog and 3D exercise illustrations from [yupipi93/open-exercises-3d](https://github.com/yupipi93/open-exercises-3d) (CC-BY-SA-4.0).

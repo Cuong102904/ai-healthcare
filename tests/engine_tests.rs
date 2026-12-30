@@ -640,8 +640,8 @@ fn builtin_exercise_catalog_is_valid_and_covers_all_muscles() {
 
     let catalog = builtin_exercises();
     assert!(
-        catalog.len() >= 100 && catalog.len() <= 130,
-        "expected ~100-120 exercises, got {}",
+        (500..=600).contains(&catalog.len()),
+        "expected ~500-600 exercises, got {}",
         catalog.len()
     );
     let mut ids = HashSet::new();
