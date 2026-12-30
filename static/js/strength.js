@@ -509,7 +509,7 @@ function renderExThumbHtml(ex, small) {
   const lb = (ex && ex.load_basis) || 'total';
   const id = ex && ex.id ? String(ex.id) : '';
   const fallbackSvg = renderEquipmentGlyphSvg(eq, lb);
-  if (!id || (ex && ex.is_custom)) {
+  if (!id) {
     return `<div class="${cls}" style="padding:3px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#0d131d,#090d14);" title="${escHtml(ex ? ex.name : '')}">${fallbackSvg}</div>`;
   }
   return `<div class="${cls}" style="position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%, #2a3446 0%, #161d2b 100%);border:1px solid rgba(255,255,255,0.08);" title="${escHtml(ex ? ex.name : '')}"><div style="width:100%;height:100%;padding:3px;display:flex;align-items:center;justify-content:center;">${fallbackSvg}</div><img src="/static/exercises/${encodeURIComponent(id)}.webp" alt="${escHtml(ex ? ex.name : '')}" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:2px;background:radial-gradient(circle at 50% 45%, #2a3446 0%, #161d2b 100%);" onerror="this.remove()" /></div>`;
@@ -551,7 +551,7 @@ function renderPhotoPairHtml(ex) {
       </div>
       ${renderPatternVectorSvg(pat)}
     </div>`;
-  const heroImg = id && !(ex && ex.is_custom) ? `
+  const heroImg = id ? `
     <div class="ex-3d-wrap" style="position:relative;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.08);background:radial-gradient(circle at 50% 45%, #2a3446 0%, #161d2b 100%);padding:8px;margin-bottom:10px;">
       <img src="/static/exercises/${encodeURIComponent(id)}.webp" alt="${escHtml(ex ? ex.name : '')}" loading="lazy" decoding="async" style="width:100%;max-height:220px;object-fit:contain;display:block;background:transparent;" onerror="this.parentElement.style.display='none'" />
     </div>` : '';
@@ -864,13 +864,21 @@ function renderExercisePickerList() {
     </button>
   `;
   }).join('');
+  const updatePickerPreview = (ex) => {
+    document.getElementById('exPickerPrevTitle').textContent = ex ? ex.name : 'Hover to preview';
+    colorExerciseScope(document.getElementById('exPickerPrevSvgs'), ex);
+    const imgBox = document.getElementById('exPickerPrevImg');
+    if (!imgBox) return;
+    if (!ex) {
+      imgBox.innerHTML = `<span style="font-size:0.74rem;color:var(--muted);">No preview</span>`;
+      return;
+    }
+    imgBox.innerHTML = `<img src="/static/exercises/${encodeURIComponent(ex.id)}.webp" alt="${escHtml(ex.name)}" loading="lazy" decoding="async" style="width:100%;max-height:190px;object-fit:contain;display:block;" onerror="this.parentElement.innerHTML='<span style=&quot;font-size:0.74rem;color:var(--muted);&quot;>No 3D preview</span>'" />`;
+  };
+  if (filtered.length) updatePickerPreview(filtered[0]);
   listEl.querySelectorAll('.ex-pick-row').forEach(btn => {
     const id = btn.getAttribute('data-exid');
-    btn.addEventListener('mouseenter', () => {
-      const ex = strExerciseMap[id];
-      document.getElementById('exPickerPrevTitle').textContent = ex ? ex.name : '';
-      colorExerciseScope(document.getElementById('exPickerPrevSvgs'), ex);
-    });
+    btn.addEventListener('mouseenter', () => updatePickerPreview(strExerciseMap[id]));
     btn.addEventListener('click', () => {
       const dlg = document.getElementById('exercisePickerDialog');
       if (dlg && dlg.open) dlg.close();
