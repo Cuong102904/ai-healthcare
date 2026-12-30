@@ -16,6 +16,17 @@ All-in-one **Rust** (`axum`, `tokio`, `reqwest`, `sqlx` + **PostgreSQL 17**) per
 - **Sleep Analytics Tab (Mi Fitness Style):** Syncs `watch_night_sleep` and `watch_daytime_sleep`, computes a rule-based Sleep Score (`0–100`), renders Low/Normal/High/Late target-range comparison bars (Duration, Bedtime, Deep, REM, Light, Awakenings, Breath Quality), interactive SVG Hypnogram, and 14-day Sleep Architecture chart.
 - **Mathematical Proofs & Harness Gates:** Formal derivations in [docs/math-verification.md](docs/math-verification.md). Quality enforced via `scripts/check-gates.sh` (secret/privacy guard, `AGENTS.md <= 40 lines`, anti-comment rule, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`) and `scripts/verify-runtime.sh`.
 
+## Infrastructure & Deployment
+- **Runtime Stack:** Single **Rust** (`axum`, `tokio`, `sqlx`) binary serving an embedded frontend (`static/index.html`) backed by Dockerized **PostgreSQL 17** (`docker-compose.yml`, exposed on `127.0.0.1:5439`).
+- **Resource Footprint:** ~64 MB total RAM at idle (~16 MB Rust server + ~49 MB PostgreSQL 17) and ~0.1% idle CPU.
+- **Local-First & Private Remote Access (Recommended, Free):**
+  - Binds to `127.0.0.1:8080` by default (never exposed to the public Internet).
+  - **Tailscale (0 VND, zero auth code):** Private WireGuard mesh with single-Gmail SSO at the network layer; use `tailscale serve` for automatic HTTPS on phone/laptop.
+  - **Cloudflare Tunnel + Cloudflare Access:** Public HTTPS on a custom domain gated at the edge to a single allowed Gmail account.
+- **Always-On Cloud Option (Free Tier):**
+  - **Database:** Managed PostgreSQL 17 on **Neon** or **Supabase** free tier (`DATABASE_URL`).
+  - **App Server:** Dockerized Rust binary on **Render** or **Koyeb** free tier, protected by single-email Google SSO or Cloudflare Access.
+
 ## Quick Start
 ```bash
 cp .env.example .env

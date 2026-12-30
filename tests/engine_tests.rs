@@ -581,6 +581,12 @@ fn sleep_regularity_handles_midnight_wraparound_and_sd() {
         strain_score: 0.0,
         strain_level: StrainLevel::Light,
         strain_method: StrainMethod::Unavailable,
+        muscular_load: 0.0,
+        muscular_au: 0.0,
+        combined_strain_score: 0.0,
+        combined_strain_level: StrainLevel::Light,
+        strength_tonnage_kg: 0.0,
+        strength_sets: 0,
         is_valid_baseline_day: true,
         baseline_days_count: 0,
         readiness_status: ReadinessStatus::Green,
@@ -624,4 +630,496 @@ fn sleep_regularity_handles_midnight_wraparound_and_sd() {
     } else {
         unreachable!("static ISO dates must parse");
     }
+}
+
+#[test]
+fn builtin_exercise_catalog_is_valid_and_covers_all_muscles() {
+    use ai_healthcare::domain::exercise_catalog::builtin_exercises;
+    use ai_healthcare::domain::strength::MuscleGroup;
+    use std::collections::HashSet;
+
+    let catalog = builtin_exercises();
+    assert!(
+        catalog.len() >= 100 && catalog.len() <= 130,
+        "expected ~100-120 exercises, got {}",
+        catalog.len()
+    );
+    let mut ids = HashSet::new();
+    let mut covered_primary = HashSet::new();
+    for ex in &catalog {
+        assert!(
+            ex.validate().is_ok(),
+            "invalid exercise {}: {:?}",
+            ex.id,
+            ex.validate()
+        );
+        assert!(ids.insert(&ex.id), "duplicate id {}", ex.id);
+        for &m in &ex.primary_muscles {
+            covered_primary.insert(m);
+        }
+    }
+    for m in MuscleGroup::ALL {
+        assert!(
+            covered_primary.contains(&m),
+            "missing primary coverage for {:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn strength_e1rm_bodyweight_load_and_high_rep_guard() {
+    use ai_healthcare::domain::exercise_catalog::builtin_exercises;
+    use ai_healthcare::domain::strength::{SetType, StrengthSet};
+    use ai_healthcare::engine::strength::{effective_load_kg, estimate_e1rm_kg};
+
+    let catalog = builtin_exercises();
+    let pullup = catalog.iter().find(|e| e.id == "pull_up");
+    assert!(pullup.is_some());
+    let weighted_pullup = StrengthSet {
+        id: 1,
+        session_id: "s1".to_string(),
+        exercise_id: "pull_up".to_string(),
+        exercise_order: 0,
+        set_order: 0,
+        set_type: SetType::Working,
+        weight_kg: 10.0,
+        reps: 8,
+        rir: Some(2),
+        rest_seconds: Some(120),
+        completed: true,
+        notes: String::new(),
+    };
+    let eff = effective_load_kg(&weighted_pullup, pullup, 80.0);
+    assert!(eff > 80.0 && eff < 90.0);
+
+    let e1rm = estimate_e1rm_kg(100.0, 5, Some(2), SetType::Working);
+    assert!(e1rm.is_some_and(|v| (v - 100.0 * (1.0 + 7.0 / 30.0)).abs() < 1e-6));
+
+    let fail_1rm = estimate_e1rm_kg(100.0, 1, Some(3), SetType::Failure);
+    assert!(fail_1rm.is_some_and(|v| (v - 100.0).abs() < 1e-6));
+
+    assert!(estimate_e1rm_kg(100.0, 5, Some(0), SetType::Warmup).is_none());
+    assert!(estimate_e1rm_kg(60.0, 15, Some(1), SetType::Working).is_none());
+}
+
+#[test]
+fn load_basis_per_side_and_per_hand_tonnage() {
+    use ai_healthcare::domain::exercise_catalog::builtin_exercises;
+    use ai_healthcare::domain::strength::{LoadBasis, SetType, StrengthSession, StrengthSet};
+    use ai_healthcare::engine::strength::compute_session_metrics;
+    use std::collections::HashMap;
+
+    let exercises: HashMap<_, _> = builtin_exercises()
+        .into_iter()
+        .map(|e| (e.id.clone(), e))
+        .collect();
+
+    let iso = exercises.get("iso_lateral_low_row");
+    assert!(iso.is_some_and(|e| e.load_basis == LoadBasis::PerSide));
+
+    let cable = exercises.get("seated_cable_row");
+    assert!(cable.is_some_and(|e| e.load_basis == LoadBasis::Total));
+
+    let db_bench = exercises.get("dumbbell_bench_press");
+    assert!(db_bench.is_some_and(|e| e.load_basis == LoadBasis::PerHand));
+
+    let mk_session = |ex_id: &str, weight_kg: f64, reps: u32| StrengthSession {
+        id: "s1".to_string(),
+        date: "2026-12-28".to_string(),
+        title: "Test".to_string(),
+        mi_sport_record_id: None,
+        duration_min: Some(45),
+        session_rpe: Some(8),
+        notes: String::new(),
+        sets: vec![StrengthSet {
+            id: 1,
+            session_id: "s1".to_string(),
+            exercise_id: ex_id.to_string(),
+            exercise_order: 0,
+            set_order: 0,
+            set_type: SetType::Working,
+            weight_kg,
+            reps,
+            rir: Some(2),
+            rest_seconds: Some(90),
+            completed: true,
+            notes: String::new(),
+        }],
+        updated_at: "2026-12-28T12:00:00Z".to_string(),
+    };
+
+    let m_iso = compute_session_metrics(
+        &mk_session("iso_lateral_low_row", 30.0, 10),
+        &exercises,
+        78.0,
+    );
+    let m_cable =
+        compute_session_metrics(&mk_session("seated_cable_row", 60.0, 10), &exercises, 78.0);
+    assert!((m_iso.tonnage_kg - 600.0).abs() < 1e-6);
+    assert!((m_cable.tonnage_kg - 600.0).abs() < 1e-6);
+
+    let m_db = compute_session_metrics(
+        &mk_session("dumbbell_bench_press", 20.0, 8),
+        &exercises,
+        78.0,
+    );
+    assert!((m_db.tonnage_kg - 320.0).abs() < 1e-6);
+}
+
+#[test]
+fn combine_cardio_and_muscular_strain_is_identity_and_monotonic() {
+    use ai_healthcare::engine::strength::{
+        combine_cardio_and_muscular_strain, trimp_to_strain_score,
+    };
+
+    let (id_score, _) = combine_cardio_and_muscular_strain(54.3, 0.0);
+    assert!((id_score - 54.3).abs() < 1e-6);
+
+    let (pure_m, _) = combine_cardio_and_muscular_strain(0.0, 120.0);
+    assert!((pure_m - trimp_to_strain_score(120.0)).abs() < 1e-6);
+
+    let mut prev_cardio = -1.0;
+    for c in [0.0, 10.0, 25.0, 50.0, 75.0, 95.0] {
+        let (s, _) = combine_cardio_and_muscular_strain(c, 120.0);
+        assert!(s > prev_cardio, "not monotonic in cardio at {c}");
+        prev_cardio = s;
+    }
+
+    let mut prev_m = -1.0;
+    for m in [0.0, 20.0, 60.0, 120.0, 200.0] {
+        let (s, _) = combine_cardio_and_muscular_strain(40.0, m);
+        assert!(s > prev_m, "not monotonic in muscular AU at {m}");
+        prev_m = s;
+    }
+}
+
+#[test]
+fn weekly_muscle_volumes_fractional_credit_and_advisory_flag() {
+    use ai_healthcare::domain::exercise_catalog::builtin_exercises;
+    use ai_healthcare::domain::strength::{
+        MuscleGroup, SetType, StrengthSession, StrengthSet, VolumeZone,
+    };
+    use ai_healthcare::engine::append_strength_context_flag;
+    use ai_healthcare::engine::strength::compute_weekly_muscle_volumes;
+    use std::collections::HashMap;
+
+    let exercises: HashMap<_, _> = builtin_exercises()
+        .into_iter()
+        .map(|e| (e.id.clone(), e))
+        .collect();
+    let bench = StrengthSet {
+        id: 1,
+        session_id: "s1".to_string(),
+        exercise_id: "barbell_bench_press".to_string(),
+        exercise_order: 0,
+        set_order: 0,
+        set_type: SetType::Working,
+        weight_kg: 80.0,
+        reps: 8,
+        rir: Some(2),
+        rest_seconds: Some(150),
+        completed: true,
+        notes: String::new(),
+    };
+    let warmup = StrengthSet {
+        id: 2,
+        set_type: SetType::Warmup,
+        ..bench.clone()
+    };
+    let too_easy = StrengthSet {
+        id: 3,
+        rir: Some(6),
+        ..bench.clone()
+    };
+    let mut sets = vec![warmup, too_easy];
+    for i in 0..10 {
+        sets.push(StrengthSet {
+            id: 10 + i,
+            set_order: i as u32,
+            ..bench.clone()
+        });
+    }
+    let session = StrengthSession {
+        id: "s1".to_string(),
+        date: "2026-12-28".to_string(),
+        title: "Push".to_string(),
+        mi_sport_record_id: None,
+        duration_min: Some(60),
+        session_rpe: Some(8),
+        notes: String::new(),
+        sets,
+        updated_at: "2026-12-28T12:00:00Z".to_string(),
+    };
+    let vols = compute_weekly_muscle_volumes(&[session], &exercises, 78.4);
+    let chest = vols.iter().find(|v| v.muscle == MuscleGroup::Chest);
+    let triceps = vols.iter().find(|v| v.muscle == MuscleGroup::Triceps);
+    assert!(chest.is_some_and(|c| (c.direct_sets - 10.0).abs() < 1e-6
+        && (c.effective_sets - 10.0).abs() < 1e-6
+        && c.zone == VolumeZone::MevToMav));
+    assert!(triceps.is_some_and(|t| (t.indirect_sets - 5.0).abs() < 1e-6
+        && (t.effective_sets - 5.0).abs() < 1e-6
+        && t.zone == VolumeZone::BelowMev));
+
+    let rhr = vec![54.0; 15];
+    let sleep = vec![7.8; 15];
+    let checkins: Vec<DailyCheckin> = (1..=15).map(|d| sample_checkin(d, 2, 2, 2, 2)).collect();
+    let mut eval =
+        evaluate_multi_flag_readiness(&rhr, &sleep, 7.5, &checkins, &[40.0; 15], 500.0, &[]);
+    append_strength_context_flag(&mut eval, 64.0, 6400.0, 10, &["Chest".to_string()]);
+    assert_eq!(eval.status, ReadinessStatus::Green);
+    assert!(
+        eval.flags.iter().any(
+            |f| f.domain == FlagDomain::StrengthContext && f.severity == FlagSeverity::Advisory
+        )
+    );
+}
+
+#[test]
+fn rir_stimulus_weight_matches_dose_response_curve() {
+    use ai_healthcare::domain::strength::SetType;
+    use ai_healthcare::engine::strength::rir_stimulus_weight;
+
+    assert!((rir_stimulus_weight(Some(0), SetType::Warmup) - 0.0).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(3), SetType::Failure) - 1.0).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(0), SetType::Working) - 1.0).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(1), SetType::Working) - 1.0).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(2), SetType::Working) - 0.90).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(3), SetType::Working) - 0.75).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(4), SetType::Working) - 0.55).abs() < 1e-6);
+    assert!((rir_stimulus_weight(Some(5), SetType::Working) - 0.0).abs() < 1e-6);
+    assert!((rir_stimulus_weight(None, SetType::Working) - 0.90).abs() < 1e-6);
+}
+
+fn mock_daily_summary(
+    date: &str,
+    sleep_minutes: f64,
+    sleep_score: Option<u32>,
+    hr_resting: Option<f64>,
+) -> ai_healthcare::domain::types::DailySummary {
+    use ai_healthcare::domain::types::{
+        ConfidenceLevel, DailySummary, HrZonesMinutes, SleepScoreBreakdown, StrainLevel,
+    };
+    DailySummary {
+        date: date.to_string(),
+        total_steps: 8000,
+        step_tier: StepTier::SomewhatActive,
+        step_goal_pct: 100.0,
+        is_partial_day: false,
+        active_kcal: 450.0,
+        hr_min: Some(50.0),
+        hr_avg: Some(72.0),
+        hr_max: Some(150.0),
+        hr_max_estimated: 191.9,
+        hr_resting,
+        hr_resting_source: RestingHrSource::NocturnalProxy,
+        hr_covered_minutes: 1200.0,
+        hr_zones: HrZonesMinutes::default(),
+        exercise_minutes: 45.0,
+        sleep_minutes,
+        sleep_deep_minutes: sleep_minutes * 0.2,
+        sleep_light_minutes: sleep_minutes * 0.6,
+        sleep_rem_minutes: sleep_minutes * 0.2,
+        sleep_awake_minutes: 15.0,
+        sleep_awake_count: 1,
+        sleep_breath_quality: Some(90),
+        sleep_bedtime: None,
+        sleep_wakeup: None,
+        sleep_segments: Vec::new(),
+        sleep_regularity: None,
+        sleep_score: sleep_score.map(|total| SleepScoreBreakdown {
+            total,
+            duration_pts: 40,
+            consistency_pts: 25,
+            continuity_pts: 20,
+        }),
+        spo2_avg: Some(98.0),
+        spo2_min: Some(95.0),
+        stress_avg: Some(30.0),
+        strain_score: 40.0,
+        strain_level: StrainLevel::Moderate,
+        strain_method: StrainMethod::BanisterTrimp,
+        muscular_load: 0.0,
+        muscular_au: 0.0,
+        combined_strain_score: 40.0,
+        combined_strain_level: StrainLevel::Moderate,
+        strength_tonnage_kg: 0.0,
+        strength_sets: 0,
+        is_valid_baseline_day: true,
+        baseline_days_count: 14,
+        readiness_status: ReadinessStatus::Green,
+        confidence_level: ConfidenceLevel::High,
+        readiness_reasons: Vec::new(),
+        computed_at: "2026-12-28T00:00:00Z".to_string(),
+    }
+}
+
+#[test]
+fn personalized_recovery_modifier_handles_sleep_debt_surplus_and_inbody_guardrails() {
+    use ai_healthcare::domain::exercise_catalog::builtin_exercises;
+    use ai_healthcare::domain::strength::{
+        MuscleGroup, SetType, StrengthSession, StrengthSet, VolumeZone,
+    };
+    use ai_healthcare::engine::strength::{
+        RecoveryContext, VolumeAction, apply_personalized_landmarks, compute_weekly_muscle_volumes,
+        compute_weekly_recovery_modifier,
+    };
+    use std::collections::HashMap;
+
+    let short_sleep: Vec<_> = (0..7)
+        .map(|i| {
+            mock_daily_summary(
+                &format!("2026-12-{:02}", 28 - i),
+                330.0,
+                Some(62),
+                Some(56.0),
+            )
+        })
+        .collect();
+    let mod_debt = compute_weekly_recovery_modifier(&RecoveryContext {
+        summaries: &short_sleep,
+        checkins: &[],
+        inbody_scans: &[],
+    });
+    assert!((mod_debt.multiplier - 0.85).abs() < 1e-6);
+    assert!(!mod_debt.inbody_deload_cap);
+    assert!(
+        mod_debt
+            .factors
+            .iter()
+            .any(|f| f.label.contains("Sleep Debt"))
+    );
+
+    let optimal_sleep: Vec<_> = (0..7)
+        .map(|i| {
+            mock_daily_summary(
+                &format!("2026-12-{:02}", 28 - i),
+                480.0,
+                Some(88),
+                Some(54.0),
+            )
+        })
+        .collect();
+    let surplus_checkin = vec![DailyCheckin {
+        date: "2026-12-28".to_string(),
+        fatigue: 2,
+        soreness: 2,
+        sleep_quality: 2,
+        stress: 2,
+        session_rpe: Some(7),
+        session_duration_min: Some(60),
+        energy_intake_kcal: Some(3200.0),
+        diet_status: Some(DietStatus::Surplus),
+        hrv_rmssd: None,
+    }];
+    let mod_surplus = compute_weekly_recovery_modifier(&RecoveryContext {
+        summaries: &optimal_sleep,
+        checkins: &surplus_checkin,
+        inbody_scans: &[],
+    });
+    assert!((mod_surplus.multiplier - 1.10).abs() < 1e-6);
+    assert!(!mod_surplus.inbody_deload_cap);
+
+    let latest_scan = InBodyScan {
+        test_date: "2026-12-28".to_string(),
+        weight_kg: 78.0,
+        smm_kg: 36.5,
+        body_fat_mass_kg: 13.5,
+        pbf_pct: 17.3,
+        bmi: Some(25.5),
+        ffm_kg: Some(64.5),
+        tbw_l: Some(47.0),
+        icw_l: Some(28.5),
+        ecw_l: Some(18.5),
+        ecw_ratio: Some(0.394),
+        bmr_kcal: 1760.0,
+        visceral_fat_level: Some(5),
+        whr: Some(0.84),
+        smi: Some(8.1),
+        inbody_score: Some(82),
+        target_weight_kg: None,
+        weight_control_kg: None,
+        fat_control_kg: None,
+        muscle_control_kg: None,
+        segmental_lean: SegmentalLean {
+            right_arm_kg: Some(3.8),
+            left_arm_kg: Some(3.4),
+            trunk_kg: Some(28.0),
+            right_leg_kg: Some(10.0),
+            left_leg_kg: Some(9.9),
+        },
+        segmental_fat: SegmentalFat::default(),
+    };
+    let prev_scan = InBodyScan {
+        test_date: "2026-12-01".to_string(),
+        smm_kg: 37.4,
+        ecw_ratio: Some(0.380),
+        ..latest_scan.clone()
+    };
+    let mod_inbody = compute_weekly_recovery_modifier(&RecoveryContext {
+        summaries: &optimal_sleep,
+        checkins: &[],
+        inbody_scans: &[latest_scan, prev_scan],
+    });
+    assert!(mod_inbody.inbody_deload_cap);
+    assert!((mod_inbody.multiplier - 0.60).abs() < 1e-6);
+    assert!(
+        mod_inbody
+            .segmental_note
+            .as_deref()
+            .is_some_and(|n| n.contains("Left Arm"))
+    );
+
+    let exercises: HashMap<_, _> = builtin_exercises()
+        .into_iter()
+        .map(|e| (e.id.clone(), e))
+        .collect();
+    let bench = StrengthSet {
+        id: 1,
+        session_id: "s1".to_string(),
+        exercise_id: "barbell_bench_press".to_string(),
+        exercise_order: 0,
+        set_order: 0,
+        set_type: SetType::Working,
+        weight_kg: 80.0,
+        reps: 8,
+        rir: Some(2),
+        rest_seconds: Some(150),
+        completed: true,
+        notes: String::new(),
+    };
+    let sets: Vec<_> = (0..18)
+        .map(|i| StrengthSet {
+            id: i + 1,
+            set_order: i as u32,
+            ..bench.clone()
+        })
+        .collect();
+    let session = StrengthSession {
+        id: "s1".to_string(),
+        date: "2026-12-28".to_string(),
+        title: "Push".to_string(),
+        mi_sport_record_id: None,
+        duration_min: Some(60),
+        session_rpe: Some(8),
+        notes: String::new(),
+        sets,
+        updated_at: "2026-12-28T12:00:00Z".to_string(),
+    };
+    let mut vols = compute_weekly_muscle_volumes(&[session], &exercises, 78.4);
+    apply_personalized_landmarks(&mut vols, &mod_debt);
+    let chest = vols.iter().find(|v| v.muscle == MuscleGroup::Chest);
+    assert!(chest.is_some_and(|c| {
+        c.mrv < c.base_mrv
+            && (c.stimulus_weighted_sets - 16.2).abs() < 1e-6
+            && c.zone == VolumeZone::HighApproachingMrv
+            && c.action == VolumeAction::Hold
+    }));
+
+    apply_personalized_landmarks(&mut vols, &mod_inbody);
+    let chest_deload = vols.iter().find(|v| v.muscle == MuscleGroup::Chest);
+    assert!(
+        chest_deload
+            .is_some_and(|c| c.action == VolumeAction::Deload && c.zone == VolumeZone::AboveMrv)
+    );
 }

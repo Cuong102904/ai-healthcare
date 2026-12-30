@@ -325,7 +325,15 @@ pub async fn sync_xiaomi_cloud(
 pub async fn recompute_and_store(db: &Database) -> Result<usize, StorageError> {
     let all_records = db.list_all_raw_records().await?;
     let profile = db.get_profile().await?;
-    let summaries = recompute_all_days(&all_records, &profile, LocalDate::today_vietnam());
+    let mut summaries = recompute_all_days(&all_records, &profile, LocalDate::today_vietnam());
+    let exercises = db.get_exercises_map().await?;
+    let sessions = db.list_strength_sessions(None, None, 500).await?;
+    let daily_strength = crate::engine::strength::aggregate_daily_strength_loads(
+        &sessions,
+        &exercises,
+        profile.weight_kg,
+    );
+    crate::engine::apply_strength_loads_to_summaries(&mut summaries, &daily_strength);
     for s in &summaries {
         db.upsert_daily_summary(s).await?;
     }

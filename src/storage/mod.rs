@@ -1,3 +1,8 @@
+use crate::domain::exercise_catalog::builtin_exercises;
+use crate::domain::strength::{
+    Equipment, Exercise, LoadBasis, MovementPattern, MuscleGroup, SetType, StrengthSession,
+    StrengthSessionInput, StrengthSet,
+};
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, HrZonesMinutes, InBodyScan, RawRecord, ReadinessStatus,
     RestingHrSource, Sex, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
@@ -6,7 +11,15 @@ use crate::xiaomi::auth::XiaomiSession;
 use chrono::Utc;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
+use std::collections::HashMap;
 use thiserror::Error;
+
+pub enum DeleteExerciseOutcome {
+    Deleted,
+    NotFound,
+    NotCustom,
+    InUse,
+}
 
 pub const DEFAULT_DATABASE_URL: &str =
     "postgres://health:health_local_dev@127.0.0.1:5439/ai_healthcare";
@@ -103,6 +116,55 @@ impl Database {
                 computed_at TEXT NOT NULL
             )",
             "ALTER TABLE daily_summaries ADD COLUMN IF NOT EXISTS sleep_detail_json TEXT NOT NULL DEFAULT '{}'",
+            "ALTER TABLE daily_summaries ADD COLUMN IF NOT EXISTS strength_detail_json TEXT NOT NULL DEFAULT '{}'",
+            "CREATE TABLE IF NOT EXISTS exercises (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                equipment TEXT NOT NULL,
+                movement_pattern TEXT NOT NULL,
+                primary_muscles_json TEXT NOT NULL,
+                secondary_muscles_json TEXT NOT NULL,
+                is_bodyweight BOOLEAN NOT NULL DEFAULT FALSE,
+                bw_multiplier DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                muscular_load_factor DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+                aliases_json TEXT NOT NULL DEFAULT '[]',
+                is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )",
+            "ALTER TABLE exercises ADD COLUMN IF NOT EXISTS load_basis TEXT NOT NULL DEFAULT 'total'",
+            "ALTER TABLE exercises ADD COLUMN IF NOT EXISTS setup_cue TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE exercises ADD COLUMN IF NOT EXISTS image_urls_json TEXT NOT NULL DEFAULT '[]'",
+            "CREATE TABLE IF NOT EXISTS strength_sessions (
+                id TEXT PRIMARY KEY,
+                date DATE NOT NULL,
+                title TEXT NOT NULL,
+                mi_sport_record_id TEXT UNIQUE,
+                duration_min INTEGER CHECK (duration_min IS NULL OR (duration_min >= 0 AND duration_min <= 600)),
+                session_rpe SMALLINT CHECK (session_rpe IS NULL OR session_rpe BETWEEN 1 AND 10),
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )",
+            "CREATE INDEX IF NOT EXISTS idx_strength_sessions_date
+                ON strength_sessions(date DESC)",
+            "CREATE TABLE IF NOT EXISTS strength_sets (
+                id BIGSERIAL PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES strength_sessions(id) ON DELETE CASCADE,
+                exercise_id TEXT NOT NULL REFERENCES exercises(id) ON DELETE RESTRICT,
+                exercise_order INTEGER NOT NULL DEFAULT 0,
+                set_order INTEGER NOT NULL DEFAULT 0,
+                set_type TEXT NOT NULL CHECK (set_type IN ('warmup', 'working', 'drop', 'failure')),
+                weight_kg DOUBLE PRECISION NOT NULL CHECK (weight_kg >= 0 AND weight_kg <= 1000),
+                reps INTEGER NOT NULL CHECK (reps >= 0 AND reps <= 500),
+                rir SMALLINT CHECK (rir IS NULL OR rir BETWEEN 0 AND 10),
+                rest_seconds INTEGER CHECK (rest_seconds IS NULL OR rest_seconds BETWEEN 0 AND 1800),
+                completed BOOLEAN NOT NULL DEFAULT TRUE,
+                notes TEXT NOT NULL DEFAULT ''
+            )",
+            "CREATE INDEX IF NOT EXISTS idx_strength_sets_session
+                ON strength_sets(session_id, exercise_order, set_order)",
+            "CREATE INDEX IF NOT EXISTS idx_strength_sets_exercise
+                ON strength_sets(exercise_id)",
             "CREATE TABLE IF NOT EXISTS inbody_scans (
                 test_date TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
@@ -124,6 +186,56 @@ impl Database {
         ] {
             sqlx::query(ddl).execute(&self.pool).await?;
         }
+        self.seed_builtin_exercises().await?;
+        Ok(())
+    }
+
+    async fn seed_builtin_exercises(&self) -> Result<(), StorageError> {
+        let mut tx = self.pool.begin().await?;
+        for ex in builtin_exercises() {
+            let primary_json = serde_json::to_string(&ex.primary_muscles)?;
+            let secondary_json = serde_json::to_string(&ex.secondary_muscles)?;
+            let aliases_json = serde_json::to_string(&ex.aliases)?;
+            let image_urls_json = serde_json::to_string(&ex.image_urls)?;
+            sqlx::query(
+                "INSERT INTO exercises (
+                    id, name, equipment, movement_pattern, primary_muscles_json,
+                    secondary_muscles_json, is_bodyweight, bw_multiplier,
+                    muscular_load_factor, aliases_json, is_custom,
+                    load_basis, setup_cue, image_urls_json
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11, $12, $13)
+                ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    equipment = EXCLUDED.equipment,
+                    movement_pattern = EXCLUDED.movement_pattern,
+                    primary_muscles_json = EXCLUDED.primary_muscles_json,
+                    secondary_muscles_json = EXCLUDED.secondary_muscles_json,
+                    is_bodyweight = EXCLUDED.is_bodyweight,
+                    bw_multiplier = EXCLUDED.bw_multiplier,
+                    muscular_load_factor = EXCLUDED.muscular_load_factor,
+                    aliases_json = EXCLUDED.aliases_json,
+                    load_basis = EXCLUDED.load_basis,
+                    setup_cue = EXCLUDED.setup_cue,
+                    image_urls_json = EXCLUDED.image_urls_json
+                WHERE exercises.is_custom = FALSE",
+            )
+            .bind(&ex.id)
+            .bind(&ex.name)
+            .bind(ex.equipment.as_str())
+            .bind(ex.movement_pattern.as_str())
+            .bind(&primary_json)
+            .bind(&secondary_json)
+            .bind(ex.is_bodyweight)
+            .bind(ex.bw_multiplier)
+            .bind(ex.muscular_load_factor)
+            .bind(&aliases_json)
+            .bind(ex.load_basis.as_str())
+            .bind(&ex.setup_cue)
+            .bind(&image_urls_json)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -301,6 +413,14 @@ impl Database {
             "regularity": summary.sleep_regularity,
             "score": summary.sleep_score,
         });
+        let strength_detail = serde_json::json!({
+            "muscular_load": summary.muscular_load,
+            "muscular_au": summary.muscular_au,
+            "combined_strain_score": summary.combined_strain_score,
+            "combined_strain_level": summary.combined_strain_level,
+            "strength_tonnage_kg": summary.strength_tonnage_kg,
+            "strength_sets": summary.strength_sets,
+        });
         sqlx::query(
             "INSERT INTO daily_summaries (
                 date, total_steps, step_tier, step_goal_pct, is_partial_day,
@@ -310,11 +430,12 @@ impl Database {
                 sleep_rem_minutes, spo2_avg, spo2_min, stress_avg,
                 strain_score, strain_level, strain_method,
                 is_valid_baseline_day, baseline_days_count, readiness_status,
-                confidence_level, readiness_reasons_json, computed_at, sleep_detail_json
+                confidence_level, readiness_reasons_json, computed_at,
+                sleep_detail_json, strength_detail_json
             ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
                 $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
-                $23, $24, $25, $26, $27, $28, $29, $30, $31, $32
+                $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33
             )
             ON CONFLICT (date) DO UPDATE SET
                 total_steps = EXCLUDED.total_steps,
@@ -347,7 +468,8 @@ impl Database {
                 confidence_level = EXCLUDED.confidence_level,
                 readiness_reasons_json = EXCLUDED.readiness_reasons_json,
                 computed_at = EXCLUDED.computed_at,
-                sleep_detail_json = EXCLUDED.sleep_detail_json",
+                sleep_detail_json = EXCLUDED.sleep_detail_json,
+                strength_detail_json = EXCLUDED.strength_detail_json",
         )
         .bind(&summary.date)
         .bind(i32::try_from(summary.total_steps).unwrap_or(i32::MAX))
@@ -381,6 +503,7 @@ impl Database {
         .bind(serde_json::to_string(&summary.readiness_reasons)?)
         .bind(&summary.computed_at)
         .bind(sleep_detail.to_string())
+        .bind(strength_detail.to_string())
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -398,7 +521,8 @@ impl Database {
                     sleep_rem_minutes, spo2_avg, spo2_min, stress_avg,
                     strain_score, strain_level, strain_method,
                     is_valid_baseline_day, baseline_days_count, readiness_status,
-                    confidence_level, readiness_reasons_json, computed_at, sleep_detail_json
+                    confidence_level, readiness_reasons_json, computed_at,
+                    sleep_detail_json, strength_detail_json
              FROM daily_summaries ORDER BY date DESC LIMIT $1",
         )
         .bind(limit as i64)
@@ -452,6 +576,37 @@ impl Database {
                 .cloned()
                 .and_then(|v| serde_json::from_value(v).ok());
 
+            let strain_level_val = serde_json::from_str::<StrainLevel>(&strain_level)?;
+            let strength_detail_json: String = r.get("strength_detail_json");
+            let strength_detail: serde_json::Value =
+                serde_json::from_str(&strength_detail_json).unwrap_or_default();
+            let muscular_load = strength_detail
+                .get("muscular_load")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            let muscular_au = strength_detail
+                .get("muscular_au")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            let raw_strain_score: f64 = r.get("strain_score");
+            let combined_strain_score = strength_detail
+                .get("combined_strain_score")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(raw_strain_score);
+            let combined_strain_level: StrainLevel = strength_detail
+                .get("combined_strain_level")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(strain_level_val);
+            let strength_tonnage_kg = strength_detail
+                .get("strength_tonnage_kg")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            let strength_sets = strength_detail
+                .get("strength_sets")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as u32;
+
             summaries.push(DailySummary {
                 date: r.get("date"),
                 total_steps: u32::try_from(total_steps).unwrap_or(0),
@@ -483,9 +638,15 @@ impl Database {
                 spo2_avg: r.get("spo2_avg"),
                 spo2_min: r.get("spo2_min"),
                 stress_avg: r.get("stress_avg"),
-                strain_score: r.get("strain_score"),
-                strain_level: serde_json::from_str::<StrainLevel>(&strain_level)?,
+                strain_score: raw_strain_score,
+                strain_level: strain_level_val,
                 strain_method: serde_json::from_str::<StrainMethod>(&strain_method)?,
+                muscular_load,
+                muscular_au,
+                combined_strain_score,
+                combined_strain_level,
+                strength_tonnage_kg,
+                strength_sets,
                 is_valid_baseline_day: r.get("is_valid_baseline_day"),
                 baseline_days_count: u32::try_from(baseline_days).unwrap_or(0),
                 readiness_status: serde_json::from_str::<ReadinessStatus>(&readiness_status)?,
@@ -622,5 +783,433 @@ impl Database {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|r| r.get("payload_json")).collect())
+    }
+
+    pub async fn list_workout_records_with_ids(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(String, String)>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT id, payload_json
+             FROM raw_records
+             WHERE record_type = 'mi_sport_record'
+             ORDER BY start_time DESC
+             LIMIT $1",
+        )
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.get("id"), r.get("payload_json")))
+            .collect())
+    }
+
+    pub async fn has_sport_record(&self, id: &str) -> Result<bool, StorageError> {
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM raw_records WHERE id = $1 AND record_type = 'mi_sport_record')",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(exists)
+    }
+
+    fn exercise_from_row(r: &sqlx::postgres::PgRow) -> Result<Exercise, StorageError> {
+        let equip_str: String = r.get("equipment");
+        let pattern_str: String = r.get("movement_pattern");
+        let primary_json: String = r.get("primary_muscles_json");
+        let secondary_json: String = r.get("secondary_muscles_json");
+        let aliases_json: String = r.get("aliases_json");
+        let load_basis_str: String = r.get("load_basis");
+        let image_urls_json: String = r.get("image_urls_json");
+        Ok(Exercise {
+            id: r.get("id"),
+            name: r.get("name"),
+            equipment: Equipment::parse(&equip_str).unwrap_or(Equipment::Other),
+            movement_pattern: MovementPattern::parse(&pattern_str)
+                .unwrap_or(MovementPattern::Isolation),
+            primary_muscles: serde_json::from_str(&primary_json)?,
+            secondary_muscles: serde_json::from_str(&secondary_json)?,
+            is_bodyweight: r.get("is_bodyweight"),
+            bw_multiplier: r.get("bw_multiplier"),
+            muscular_load_factor: r.get("muscular_load_factor"),
+            aliases: serde_json::from_str(&aliases_json).unwrap_or_default(),
+            is_custom: r.get("is_custom"),
+            load_basis: LoadBasis::parse(&load_basis_str),
+            setup_cue: r.get("setup_cue"),
+            image_urls: serde_json::from_str(&image_urls_json).unwrap_or_default(),
+        })
+    }
+
+    pub async fn list_exercises(
+        &self,
+        query: Option<&str>,
+        muscle: Option<MuscleGroup>,
+        equipment: Option<Equipment>,
+    ) -> Result<Vec<Exercise>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT id, name, equipment, movement_pattern, primary_muscles_json,
+                    secondary_muscles_json, is_bodyweight, bw_multiplier,
+                    muscular_load_factor, aliases_json, is_custom,
+                    load_basis, setup_cue, image_urls_json
+             FROM exercises
+             ORDER BY is_custom DESC, name ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let needle = query
+            .map(|q| q.trim().to_ascii_lowercase())
+            .filter(|q| !q.is_empty());
+        let mut out = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let ex = Self::exercise_from_row(r)?;
+            if let Some(eq) = equipment
+                && ex.equipment != eq
+            {
+                continue;
+            }
+            if let Some(m) = muscle
+                && !ex.primary_muscles.contains(&m)
+                && !ex.secondary_muscles.contains(&m)
+            {
+                continue;
+            }
+            if let Some(ref q) = needle {
+                let name_hit = ex.name.to_ascii_lowercase().contains(q);
+                let alias_hit = ex
+                    .aliases
+                    .iter()
+                    .any(|a| a.to_ascii_lowercase().contains(q));
+                let muscle_hit = ex
+                    .primary_muscles
+                    .iter()
+                    .chain(ex.secondary_muscles.iter())
+                    .any(|m| {
+                        m.as_str().contains(q) || m.display_name().to_ascii_lowercase().contains(q)
+                    });
+                if !name_hit && !alias_hit && !muscle_hit {
+                    continue;
+                }
+            }
+            out.push(ex);
+        }
+        Ok(out)
+    }
+
+    pub async fn get_exercises_map(&self) -> Result<HashMap<String, Exercise>, StorageError> {
+        let list = self.list_exercises(None, None, None).await?;
+        Ok(list.into_iter().map(|e| (e.id.clone(), e)).collect())
+    }
+
+    pub async fn create_exercise(&self, ex: &Exercise) -> Result<Exercise, StorageError> {
+        let primary_json = serde_json::to_string(&ex.primary_muscles)?;
+        let secondary_json = serde_json::to_string(&ex.secondary_muscles)?;
+        let aliases_json = serde_json::to_string(&ex.aliases)?;
+        let image_urls_json = serde_json::to_string(&ex.image_urls)?;
+        sqlx::query(
+            "INSERT INTO exercises (
+                id, name, equipment, movement_pattern, primary_muscles_json,
+                secondary_muscles_json, is_bodyweight, bw_multiplier,
+                muscular_load_factor, aliases_json, is_custom,
+                load_basis, setup_cue, image_urls_json
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, $11, $12, $13)",
+        )
+        .bind(&ex.id)
+        .bind(ex.name.trim())
+        .bind(ex.equipment.as_str())
+        .bind(ex.movement_pattern.as_str())
+        .bind(&primary_json)
+        .bind(&secondary_json)
+        .bind(ex.is_bodyweight)
+        .bind(ex.bw_multiplier)
+        .bind(ex.muscular_load_factor)
+        .bind(&aliases_json)
+        .bind(ex.load_basis.as_str())
+        .bind(ex.setup_cue.trim())
+        .bind(&image_urls_json)
+        .execute(&self.pool)
+        .await?;
+        let mut saved = ex.clone();
+        saved.name = ex.name.trim().to_string();
+        saved.setup_cue = ex.setup_cue.trim().to_string();
+        saved.is_custom = true;
+        Ok(saved)
+    }
+
+    pub async fn delete_custom_exercise(
+        &self,
+        id: &str,
+    ) -> Result<DeleteExerciseOutcome, StorageError> {
+        let row = sqlx::query("SELECT is_custom FROM exercises WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some(row) = row else {
+            return Ok(DeleteExerciseOutcome::NotFound);
+        };
+        let is_custom: bool = row.get("is_custom");
+        if !is_custom {
+            return Ok(DeleteExerciseOutcome::NotCustom);
+        }
+        let in_use: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM strength_sets WHERE exercise_id = $1)")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?;
+        if in_use {
+            return Ok(DeleteExerciseOutcome::InUse);
+        }
+        sqlx::query("DELETE FROM exercises WHERE id = $1 AND is_custom = TRUE")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(DeleteExerciseOutcome::Deleted)
+    }
+
+    async fn load_sets_for_sessions(
+        &self,
+        session_ids: &[String],
+    ) -> Result<HashMap<String, Vec<StrengthSet>>, StorageError> {
+        let mut by_session: HashMap<String, Vec<StrengthSet>> = HashMap::new();
+        if session_ids.is_empty() {
+            return Ok(by_session);
+        }
+        let rows = sqlx::query(
+            "SELECT id, session_id, exercise_id, exercise_order, set_order, set_type,
+                    weight_kg, reps, rir, rest_seconds, completed, notes
+             FROM strength_sets
+             WHERE session_id = ANY($1)
+             ORDER BY exercise_order ASC, set_order ASC, id ASC",
+        )
+        .bind(session_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        for r in rows {
+            let st_str: String = r.get("set_type");
+            let rir: Option<i16> = r.get("rir");
+            let rest: Option<i32> = r.get("rest_seconds");
+            let exercise_order: i32 = r.get("exercise_order");
+            let set_order: i32 = r.get("set_order");
+            let reps: i32 = r.get("reps");
+            let session_id: String = r.get("session_id");
+            by_session
+                .entry(session_id.clone())
+                .or_default()
+                .push(StrengthSet {
+                    id: r.get("id"),
+                    session_id,
+                    exercise_id: r.get("exercise_id"),
+                    exercise_order: u32::try_from(exercise_order).unwrap_or(0),
+                    set_order: u32::try_from(set_order).unwrap_or(0),
+                    set_type: SetType::parse(&st_str).unwrap_or(SetType::Working),
+                    weight_kg: r.get("weight_kg"),
+                    reps: u32::try_from(reps).unwrap_or(0),
+                    rir: rir.and_then(|v| u8::try_from(v).ok()),
+                    rest_seconds: rest.and_then(|v| u32::try_from(v).ok()),
+                    completed: r.get("completed"),
+                    notes: r.get("notes"),
+                });
+        }
+        Ok(by_session)
+    }
+
+    pub async fn list_strength_sessions(
+        &self,
+        from: Option<&str>,
+        to: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<StrengthSession>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT id, date::TEXT AS date_str, title, mi_sport_record_id,
+                    duration_min, session_rpe, notes, updated_at::TEXT AS updated_at_str
+             FROM strength_sessions
+             WHERE ($1::TEXT IS NULL OR date >= $1::DATE)
+               AND ($2::TEXT IS NULL OR date <= $2::DATE)
+             ORDER BY date DESC, updated_at DESC
+             LIMIT $3",
+        )
+        .bind(from)
+        .bind(to)
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await?;
+        let ids: Vec<String> = rows.iter().map(|r| r.get("id")).collect();
+        let mut sets_map = self.load_sets_for_sessions(&ids).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let id: String = r.get("id");
+            let dur: Option<i32> = r.get("duration_min");
+            let rpe: Option<i16> = r.get("session_rpe");
+            out.push(StrengthSession {
+                sets: sets_map.remove(&id).unwrap_or_default(),
+                id,
+                date: r.get("date_str"),
+                title: r.get("title"),
+                mi_sport_record_id: r.get("mi_sport_record_id"),
+                duration_min: dur.and_then(|v| u32::try_from(v).ok()),
+                session_rpe: rpe.and_then(|v| u8::try_from(v).ok()),
+                notes: r.get("notes"),
+                updated_at: r.get("updated_at_str"),
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn get_strength_session(
+        &self,
+        id: &str,
+    ) -> Result<Option<StrengthSession>, StorageError> {
+        let row = sqlx::query(
+            "SELECT id, date::TEXT AS date_str, title, mi_sport_record_id,
+                    duration_min, session_rpe, notes, updated_at::TEXT AS updated_at_str
+             FROM strength_sessions
+             WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let ids = vec![id.to_string()];
+        let mut sets_map = self.load_sets_for_sessions(&ids).await?;
+        let dur: Option<i32> = r.get("duration_min");
+        let rpe: Option<i16> = r.get("session_rpe");
+        Ok(Some(StrengthSession {
+            sets: sets_map.remove(id).unwrap_or_default(),
+            id: r.get("id"),
+            date: r.get("date_str"),
+            title: r.get("title"),
+            mi_sport_record_id: r.get("mi_sport_record_id"),
+            duration_min: dur.and_then(|v| u32::try_from(v).ok()),
+            session_rpe: rpe.and_then(|v| u8::try_from(v).ok()),
+            notes: r.get("notes"),
+            updated_at: r.get("updated_at_str"),
+        }))
+    }
+
+    pub async fn create_strength_session(
+        &self,
+        id: &str,
+        input: &StrengthSessionInput,
+    ) -> Result<StrengthSession, StorageError> {
+        let mut tx = self.pool.begin().await?;
+        let mi_id = input
+            .mi_sport_record_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        sqlx::query(
+            "INSERT INTO strength_sessions (
+                id, date, title, mi_sport_record_id, duration_min, session_rpe, notes, updated_at
+            ) VALUES ($1, $2::DATE, $3, $4, $5, $6, $7, NOW())",
+        )
+        .bind(id)
+        .bind(&input.date)
+        .bind(input.title.trim())
+        .bind(mi_id)
+        .bind(input.duration_min.and_then(|v| i32::try_from(v).ok()))
+        .bind(input.session_rpe.map(i16::from))
+        .bind(input.notes.trim())
+        .execute(&mut *tx)
+        .await?;
+        for set in &input.sets {
+            sqlx::query(
+                "INSERT INTO strength_sets (
+                    session_id, exercise_id, exercise_order, set_order, set_type,
+                    weight_kg, reps, rir, rest_seconds, completed, notes
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(id)
+            .bind(set.exercise_id.trim())
+            .bind(i32::try_from(set.exercise_order).unwrap_or(0))
+            .bind(i32::try_from(set.set_order).unwrap_or(0))
+            .bind(set.set_type.as_str())
+            .bind(set.weight_kg)
+            .bind(i32::try_from(set.reps).unwrap_or(0))
+            .bind(set.rir.map(i16::from))
+            .bind(set.rest_seconds.and_then(|v| i32::try_from(v).ok()))
+            .bind(set.completed)
+            .bind(set.notes.trim())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        self.get_strength_session(id)
+            .await?
+            .ok_or_else(|| StorageError::Sqlx(sqlx::Error::RowNotFound))
+    }
+
+    pub async fn update_strength_session(
+        &self,
+        id: &str,
+        input: &StrengthSessionInput,
+    ) -> Result<Option<StrengthSession>, StorageError> {
+        let mut tx = self.pool.begin().await?;
+        let mi_id = input
+            .mi_sport_record_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let updated = sqlx::query(
+            "UPDATE strength_sessions
+             SET date = $2::DATE,
+                 title = $3,
+                 mi_sport_record_id = $4,
+                 duration_min = $5,
+                 session_rpe = $6,
+                 notes = $7,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(&input.date)
+        .bind(input.title.trim())
+        .bind(mi_id)
+        .bind(input.duration_min.and_then(|v| i32::try_from(v).ok()))
+        .bind(input.session_rpe.map(i16::from))
+        .bind(input.notes.trim())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(None);
+        }
+        sqlx::query("DELETE FROM strength_sets WHERE session_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        for set in &input.sets {
+            sqlx::query(
+                "INSERT INTO strength_sets (
+                    session_id, exercise_id, exercise_order, set_order, set_type,
+                    weight_kg, reps, rir, rest_seconds, completed, notes
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(id)
+            .bind(set.exercise_id.trim())
+            .bind(i32::try_from(set.exercise_order).unwrap_or(0))
+            .bind(i32::try_from(set.set_order).unwrap_or(0))
+            .bind(set.set_type.as_str())
+            .bind(set.weight_kg)
+            .bind(i32::try_from(set.reps).unwrap_or(0))
+            .bind(set.rir.map(i16::from))
+            .bind(set.rest_seconds.and_then(|v| i32::try_from(v).ok()))
+            .bind(set.completed)
+            .bind(set.notes.trim())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        self.get_strength_session(id).await
+    }
+
+    pub async fn delete_strength_session(&self, id: &str) -> Result<bool, StorageError> {
+        let res = sqlx::query("DELETE FROM strength_sessions WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
     }
 }

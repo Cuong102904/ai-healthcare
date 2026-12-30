@@ -97,3 +97,41 @@ with $\text{SD} \le 30\text{m}$ classified as very regular, $30\text{–}60\text
 ### Proofs
 1. **Closed-interval bound:** $P_{\text{dur}} \in [0, 50]$, $P_{\text{cons}} \in [0, 30]$, $P_{\text{cont}} \in [0, 20] \implies S_{\text{sleep}} \in [0, 100]$.
 2. **Midnight wrap-around continuity:** Mapping local minutes $m < 720 \mapsto m + 1440$ maps `23:30` to $1410$ and `00:15` to $1455$, yielding $\Delta b = +45\text{m}$ rather than $-1395\text{m}$.
+
+---
+
+## 6. Resistance Training: Effective Sets, e1RM, Muscular Load & Combined Strain
+
+Implemented in `src/engine/strength.rs`. All calculations exclude incomplete sets (`completed = false`) and warmup sets (`set_type = warmup`).
+
+### 6.1 Effective Load & Volume Load (Tonnage)
+For a set with external weight $w \ge 0$, repetitions $r \ge 0$, user body weight $\text{BW}$, and optional bodyweight multiplier $k_{\text{bw}} \in [0, 1.2]$:
+
+$$W_{\text{eff}} = \begin{cases} w + \text{BW} \cdot k_{\text{bw}} & \text{if bodyweight exercise} \\ w & \text{otherwise} \end{cases}, \qquad \text{Tonnage} = \sum_{s \in \text{working}} W_{\text{eff},s} \cdot r_s$$
+
+### 6.2 RIR-Adjusted Estimated 1RM (Epley + Helms/Zourdos)
+Defined only for working/drop/failure sets with $W_{\text{eff}} > 0$ and $1 \le r \le 12$ (high-rep sets $r > 12$ are excluded because metabolic fatigue degrades 1RM prediction accuracy). Let $r_{\text{rir}} = 0$ for failure sets, else $\min(\text{RIR},\, 5)$:
+
+$$\text{e1RM} = \begin{cases} W_{\text{eff}} & r = 1 \land r_{\text{rir}} = 0 \\ W_{\text{eff}} \cdot \left(1 + \frac{r + r_{\text{rir}}}{30}\right) & \text{otherwise} \end{cases}$$
+
+### 6.3 Weekly Effective Sets & RP Volume Landmarks
+Within an ISO week (Monday–Sunday, UTC+7), a completed non-warmup set counts as a hard effective set iff it is a failure set or $\text{RIR} \le 4$ (or RIR omitted). Following the Renaissance Periodization fractional volume model:
+- Each **primary** muscle receives $+1.0$ effective set.
+- Each **secondary** muscle receives $+0.5$ effective set (deduplicated per set).
+- Totals are compared against muscle-specific $\text{MEV} / \text{MAV} / \text{MRV}$ landmarks.
+
+### 6.4 Calibrated Muscular Load ($0\text{–}100$) & Combined Daily Strain
+For each completed non-warmup set with $r > 0$, proximity-to-failure effort $e \in [0.40, 1.00]$ (`Failure` $= 1.0$, `Some(rir)` $= \text{clamp}(1 - 0.12 \cdot \min(\text{rir}, 5), 0.40, 1.0)$, `None` $= 0.78$), exercise systemic factor $f_{\text{sys}} \in [0.2, 2.0]$:
+
+$$\text{AU}_{\text{set}} = e \cdot f_{\text{sys}} \cdot 10.0 + 0.35 \cdot \min\!\left(\frac{W_{\text{eff}} \cdot r}{\max(\text{BW},\, 40)},\; 15.0\right), \qquad \text{AU}_{\text{musc}} = \sum_{s} \text{AU}_{\text{set},s}$$
+
+Daily muscular load is mapped through the same logarithmic Stevens/Borg curve $S(\text{AU}) = \text{clamp}\!\big(100 \cdot \frac{\ln(1 + \text{AU}/35)}{\ln(1 + 300/35)},\; 0,\; 100\big)$. To combine cardiovascular strain $C \in [0, 100]$ with $\text{AU}_{\text{musc}}$ without double-counting HR elevation during lifting:
+
+$$\text{AU}_{\text{cardio}} = S^{-1}(C) = 35 \cdot \left(\exp\!\left(\frac{C}{100}\ln\!\left(1 + \frac{300}{35}\right)\right) - 1\right)$$
+
+$$\text{AU}_{\text{combined}} = \text{AU}_{\text{cardio}} + \text{AU}_{\text{musc}} - 0.25 \cdot \min(\text{AU}_{\text{cardio}},\, \text{AU}_{\text{musc}}), \qquad S_{\text{combined}} = S(\text{AU}_{\text{combined}})$$
+
+### Proofs
+1. **Cardio identity:** When $\text{AU}_{\text{musc}} = 0$, $\text{AU}_{\text{combined}} = \text{AU}_{\text{cardio}} \implies S_{\text{combined}} = C$.
+2. **Zero-HR completeness:** When $C = 0$, $\text{AU}_{\text{cardio}} = 0 \implies \text{AU}_{\text{combined}} = \text{AU}_{\text{musc}} \implies S_{\text{combined}} = S(\text{AU}_{\text{musc}})$.
+3. **Strict monotonicity:** Since $\frac{\partial}{\partial x}\big(x + y - 0.25\min(x,y)\big) \in \{0.75, 1.0\} > 0$ for both $x = \text{AU}_{\text{cardio}}$ and $y = \text{AU}_{\text{musc}}$, and $S(\cdot)$ is strictly increasing on $[0, 300]$, $S_{\text{combined}}$ is strictly increasing in both cardio and muscular load.

@@ -237,6 +237,10 @@ pub struct SleepSegment {
     pub state: u8,
 }
 
+fn default_strain_level() -> StrainLevel {
+    StrainLevel::Light
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DailySummary {
     pub date: String,
@@ -280,6 +284,18 @@ pub struct DailySummary {
     pub strain_score: f64,
     pub strain_level: StrainLevel,
     pub strain_method: StrainMethod,
+    #[serde(default)]
+    pub muscular_load: f64,
+    #[serde(default)]
+    pub muscular_au: f64,
+    #[serde(default)]
+    pub combined_strain_score: f64,
+    #[serde(default = "default_strain_level")]
+    pub combined_strain_level: StrainLevel,
+    #[serde(default)]
+    pub strength_tonnage_kg: f64,
+    #[serde(default)]
+    pub strength_sets: u32,
     pub is_valid_baseline_day: bool,
     pub baseline_days_count: u32,
     pub readiness_status: ReadinessStatus,
@@ -471,6 +487,7 @@ pub enum FlagDomain {
     DailySleep,
     DailyHooper,
     ContextLoadEa,
+    StrengthContext,
     ChronicInbody,
     FutureHrv,
 }
