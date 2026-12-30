@@ -514,3 +514,114 @@ fn exponential_decay_sleep_debt_reduces_with_recovery_sleep() {
     assert_eq!(sev_recovered, Some(FlagSeverity::Clear));
     assert_eq!(eval_recovered.status, ReadinessStatus::Green);
 }
+
+#[test]
+fn sleep_score_50_30_20_optimal_and_penalties() {
+    let optimal_opt = ai_healthcare::engine::compute_sleep_score(480.0, Some(10.0), 1, 10.0);
+    assert!(optimal_opt.is_some());
+    let optimal = optimal_opt.unwrap_or_default();
+    assert_eq!(optimal.duration_pts, 50);
+    assert_eq!(optimal.consistency_pts, 30);
+    assert_eq!(optimal.continuity_pts, 20);
+    assert_eq!(optimal.total, 100);
+
+    let late_opt = ai_healthcare::engine::compute_sleep_score(360.0, Some(67.5), 3, 35.0);
+    assert!(late_opt.is_some());
+    let late_and_broken = late_opt.unwrap_or_default();
+    assert_eq!(late_and_broken.duration_pts, 38);
+    assert_eq!(late_and_broken.consistency_pts, 15);
+    assert_eq!(late_and_broken.continuity_pts, 7);
+    assert_eq!(late_and_broken.total, 60);
+}
+
+#[test]
+fn sleep_score_ignores_short_nap_under_3h() {
+    assert!(ai_healthcare::engine::compute_sleep_score(120.0, Some(0.0), 0, 0.0).is_none());
+}
+
+#[test]
+fn sleep_regularity_handles_midnight_wraparound_and_sd() {
+    use ai_healthcare::domain::types::{
+        ConfidenceLevel, DailySummary, HrZonesMinutes, LocalDate, ReadinessStatus, RestingHrSource,
+        StepTier, StrainLevel, StrainMethod,
+    };
+    use std::collections::BTreeMap;
+
+    let make_day = |date_str: &str, bedtime_vn: i64, wakeup_vn: i64| DailySummary {
+        date: date_str.to_string(),
+        total_steps: 0,
+        step_tier: StepTier::Sedentary,
+        step_goal_pct: 0.0,
+        is_partial_day: false,
+        active_kcal: 0.0,
+        hr_min: None,
+        hr_avg: None,
+        hr_max: None,
+        hr_max_estimated: 190.0,
+        hr_resting: None,
+        hr_resting_source: RestingHrSource::Unavailable,
+        hr_covered_minutes: 0.0,
+        hr_zones: HrZonesMinutes::default(),
+        exercise_minutes: 0.0,
+        sleep_minutes: 450.0,
+        sleep_deep_minutes: 90.0,
+        sleep_light_minutes: 260.0,
+        sleep_rem_minutes: 100.0,
+        sleep_awake_minutes: 10.0,
+        sleep_awake_count: 1,
+        sleep_breath_quality: None,
+        sleep_bedtime: Some(bedtime_vn),
+        sleep_wakeup: Some(wakeup_vn),
+        sleep_segments: vec![],
+        sleep_regularity: None,
+        sleep_score: None,
+        spo2_avg: None,
+        spo2_min: None,
+        stress_avg: None,
+        strain_score: 0.0,
+        strain_level: StrainLevel::Light,
+        strain_method: StrainMethod::Unavailable,
+        is_valid_baseline_day: true,
+        baseline_days_count: 0,
+        readiness_status: ReadinessStatus::Green,
+        confidence_level: ConfidenceLevel::High,
+        readiness_reasons: vec![],
+        computed_at: String::new(),
+    };
+
+    let base_day_utc = 1_766_707_200_i64;
+    let vn_offset = 7 * 3600;
+    let ts_vn = |day_idx: i64, hour: i64, min: i64| {
+        base_day_utc + day_idx * 86400 + hour * 3600 + min * 60 - vn_offset
+    };
+
+    let mut prior = BTreeMap::new();
+    if let (Ok(d1), Ok(d2), Ok(d3)) = (
+        LocalDate::parse("2026-12-26"),
+        LocalDate::parse("2026-12-27"),
+        LocalDate::parse("2026-12-28"),
+    ) {
+        prior.insert(d1, make_day("2026-12-26", ts_vn(0, 23, 30), ts_vn(1, 7, 0)));
+        prior.insert(d2, make_day("2026-12-27", ts_vn(1, 23, 30), ts_vn(2, 7, 0)));
+
+        let reg_opt = ai_healthcare::engine::compute_sleep_regularity(
+            d3,
+            &prior,
+            450.0,
+            Some(ts_vn(3, 0, 15)),
+            Some(ts_vn(3, 7, 30)),
+        );
+        assert!(reg_opt.is_some());
+        let reg = reg_opt.unwrap_or_default();
+
+        assert_eq!(reg.baseline_nights, 2);
+        assert_eq!(reg.bedtime_delta_min, Some(45.0));
+        assert_eq!(reg.wakeup_delta_min, Some(30.0));
+        let bt_sd = reg.bedtime_sd_min.unwrap_or(0.0);
+        let wu_sd = reg.wakeup_sd_min.unwrap_or(0.0);
+        assert!(bt_sd > 20.0 && bt_sd < 30.0);
+        assert!(wu_sd > 15.0 && wu_sd < 20.0);
+    } else {
+        unreachable!("static ISO dates must parse");
+    }
+}

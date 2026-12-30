@@ -270,6 +270,10 @@ pub struct DailySummary {
     pub sleep_wakeup: Option<i64>,
     #[serde(default)]
     pub sleep_segments: Vec<SleepSegment>,
+    #[serde(default)]
+    pub sleep_regularity: Option<SleepRegularity>,
+    #[serde(default)]
+    pub sleep_score: Option<SleepScoreBreakdown>,
     pub spo2_avg: Option<f64>,
     pub spo2_min: Option<f64>,
     pub stress_avg: Option<f64>,
@@ -282,6 +286,23 @@ pub struct DailySummary {
     pub confidence_level: ConfidenceLevel,
     pub readiness_reasons: Vec<String>,
     pub computed_at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SleepRegularity {
+    pub baseline_nights: u32,
+    pub bedtime_delta_min: Option<f64>,
+    pub wakeup_delta_min: Option<f64>,
+    pub bedtime_sd_min: Option<f64>,
+    pub wakeup_sd_min: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SleepScoreBreakdown {
+    pub total: u32,
+    pub duration_pts: u32,
+    pub consistency_pts: u32,
+    pub continuity_pts: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -1463,32 +1463,111 @@
       }
 
       const effStatus = efficiency === null ? 'Low' : efficiency >= 85 ? 'Normal' : 'Low';
+      const reg = day.sleep_regularity || null;
+      const sc = day.sleep_score || null;
+
+      function fmtDeltaMin(delta) {
+        if (delta === null || delta === undefined) return '--';
+        const r = Math.round(delta);
+        if (Math.abs(r) <= 10) return 'On schedule';
+        return r > 0 ? `+${r}m later` : `${Math.abs(r)}m earlier`;
+      }
+
+      function deltaColor(delta) {
+        if (delta === null || delta === undefined) return 'var(--muted)';
+        const a = Math.abs(delta);
+        if (a <= 20) return 'var(--green)';
+        if (a <= 45) return 'var(--amber)';
+        return 'var(--red)';
+      }
+
+      function sdColor(sd) {
+        if (sd === null || sd === undefined) return 'var(--muted)';
+        if (sd <= 30) return 'var(--green)';
+        if (sd <= 60) return 'var(--amber)';
+        return 'var(--red)';
+      }
+
+      function scoreColor(v) {
+        if (v >= 85) return 'var(--green)';
+        if (v >= 70) return 'var(--cyan)';
+        if (v >= 55) return 'var(--amber)';
+        return 'var(--red)';
+      }
+
+      const sleepScoreBlock = sc ? `
+        <div style="margin-top:14px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+            <span style="font-size:0.78rem;color:var(--muted);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;">
+              Sleep Score (0–100) ${infoTip('A simple 100-point sleep quality score made of 3 easy-to-understand parts: how long you slept (50 pts), how close your bedtime was to your usual schedule (30 pts), and how uninterrupted your sleep was (20 pts).')}
+            </span>
+            <strong style="font-size:1.35rem;color:${scoreColor(sc.total)}">${sc.total}<span style="font-size:0.78rem;color:var(--dim);font-weight:500;">/100</span></strong>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px;font-size:0.76rem;">
+            <div style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.025);">
+              <div style="color:var(--muted);">Duration ${infoTip('Up to 50 points for sleeping enough hours. Sleeping 7–9 hours earns the full 50 points; shorter sleep scores lower.')}</div>
+              <strong style="color:var(--text);">${sc.duration_pts} / 50</strong>
+            </div>
+            <div style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.025);">
+              <div style="color:var(--muted);">Bedtime ${infoTip('Up to 30 points for going to bed near your usual time over the past 2 weeks. Within ±15 minutes earns full points; going to bed much earlier or later lowers this score.')}</div>
+              <strong style="color:var(--text);">${sc.consistency_pts} / 30</strong>
+            </div>
+            <div style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.025);">
+              <div style="color:var(--muted);">Continuity ${infoTip('Up to 20 points for sleeping through the night with few wake-ups. Frequent awakenings or long awake time during the night deduct points.')}</div>
+              <strong style="color:var(--text);">${sc.continuity_pts} / 20</strong>
+            </div>
+          </div>
+        </div>
+      ` : '';
+
+      const regularityBlock = reg ? `
+        <div class="mini-stats" style="margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr));">
+          <div class="mini-box">
+            <div class="mini-label">Bedtime vs Usual ${infoTip('How much earlier or later you fell asleep compared to your recent average bedtime (up to 13 prior nights). Staying within ±20 minutes helps keep your body clock steady.')}</div>
+            <div class="mini-val" style="font-size:0.95rem;color:${deltaColor(reg.bedtime_delta_min)}">${fmtDeltaMin(reg.bedtime_delta_min)}</div>
+          </div>
+          <div class="mini-box">
+            <div class="mini-label">Wake-up vs Usual ${infoTip('How much earlier or later you woke up compared to your recent average wake-up time. Waking up at a steady time every day is one of the strongest habits for better energy.')}</div>
+            <div class="mini-val" style="font-size:0.95rem;color:${deltaColor(reg.wakeup_delta_min)}">${fmtDeltaMin(reg.wakeup_delta_min)}</div>
+          </div>
+          <div class="mini-box">
+            <div class="mini-label">Bedtime Spread (SD) ${infoTip('How much your bedtime jumps around from night to night over the past 1–2 weeks. Under 30 minutes = very steady; 30–60 minutes = moderate; over 60 minutes = irregular.')}</div>
+            <div class="mini-val" style="font-size:0.95rem;color:${sdColor(reg.bedtime_sd_min)}">${reg.bedtime_sd_min !== null && reg.bedtime_sd_min !== undefined ? '±' + Math.round(reg.bedtime_sd_min) + 'm' : '--'}</div>
+          </div>
+          <div class="mini-box">
+            <div class="mini-label">Wake-up Spread (SD) ${infoTip('How much your wake-up time varies from day to day over the past 1–2 weeks. Under 30 minutes = very steady; 30–60 minutes = moderate; over 60 minutes = irregular.')}</div>
+            <div class="mini-val" style="font-size:0.95rem;color:${sdColor(reg.wakeup_sd_min)}">${reg.wakeup_sd_min !== null && reg.wakeup_sd_min !== undefined ? '±' + Math.round(reg.wakeup_sd_min) + 'm' : '--'}</div>
+          </div>
+        </div>
+      ` : '';
 
       const evalSection = ev ? `
         <section class="sleep-eval-grid">
           <div class="card">
             <div class="card-kicker">
-              <span>Measured Sleep Summary ${infoTip('All values below are measured directly by your wearable without any arbitrary 0–100 score weighting.')}</span>
+              <span>Sleep Summary & Regularity ${infoTip('Combines your wearable sleep measurements with a transparent 50/30/20 sleep score and schedule regularity tracking.')}</span>
               <span class="pill">${day.date}</span>
             </div>
+            ${sleepScoreBlock}
             <div class="mini-stats" style="margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr));">
               <div class="mini-box">
                 <div class="mini-label">Total Sleep ${infoTip('Actual time spent asleep, excluding awake periods.')}</div>
                 <div class="mini-val" style="color:var(--text)">${fmtHM(total)}</div>
               </div>
               <div class="mini-box">
-                <div class="mini-label">Efficiency ${infoTip('Percentage of time in bed actually spent asleep. Clinical healthy target is 85% or higher.')}</div>
+                <div class="mini-label">Efficiency ${infoTip('Percentage of time in bed actually spent asleep. Healthy target is 85% or higher.')}</div>
                 <div class="mini-val" style="color:${efficiency !== null && efficiency >= 85 ? 'var(--green)' : 'var(--amber)'}">${efficiency !== null ? efficiency + '%' : '--'}</div>
               </div>
               <div class="mini-box">
-                <div class="mini-label">7d Sleep Debt ${infoTip('Cumulative sleep shortfall over the past 7 nights compared to a 7.5-hour baseline.')}</div>
+                <div class="mini-label">7d Sleep Debt ${infoTip('Total hours of sleep you missed over the past 7 nights compared to a 7.5-hour nightly target.')}</div>
                 <div class="mini-val" style="color:${sleepDebtMin > 120 ? 'var(--amber)' : 'var(--cyan)'}">${fmtHM(sleepDebtMin)}</div>
               </div>
               <div class="mini-box">
-                <div class="mini-label">Consistency ${infoTip('Average bedtime variation across recent nights. Smaller variation keeps your circadian rhythm stable.')}</div>
+                <div class="mini-label">Consistency ${infoTip('Average bedtime variation across recent nights. Smaller variation keeps your internal body clock stable.')}</div>
                 <div class="mini-val">${consistencyText}</div>
               </div>
             </div>
+            ${regularityBlock}
             <div style="font-size:0.8rem;color:var(--muted);margin-top:14px;">
               Window: <b style="color:var(--text)">${fmtClockVN(day.sleep_bedtime)} → ${fmtClockVN(day.sleep_wakeup)}</b>
               ${day.sleep_breath_quality ? ` • Breath Quality: <b style="color:var(--text)">${day.sleep_breath_quality}/100</b>` : ''}
@@ -1601,27 +1680,51 @@
       });
     }
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => {
-          b.classList.remove('active');
-          b.setAttribute('aria-selected', 'false');
-        });
-        btn.classList.add('active');
-        btn.setAttribute('aria-selected', 'true');
-        const tab = btn.dataset.tab;
-        document.getElementById('overviewTab').style.display = tab === 'overview' ? 'block' : 'none';
-        document.getElementById('sleepTab').style.display = tab === 'sleep' ? 'block' : 'none';
-        document.getElementById('inbodyTab').style.display = tab === 'inbody' ? 'block' : 'none';
-        if (tab === 'sleep' && sleepHistoryChart) {
-          requestAnimationFrame(() => {
-            sleepHistoryChart.resize();
-            sleepHistoryChart.update('none');
-          });
-        }
-        if (tab === 'inbody') { loadInbodyScans(); loadWorkouts(); }
+    const VALID_TABS = ['overview', 'sleep', 'inbody'];
+    let activeMainTab = 'overview';
+    let inbodyLoaded = false;
+
+    function getTabFromHash() {
+      const h = (window.location.hash || '').replace(/^#/, '').toLowerCase();
+      return VALID_TABS.includes(h) ? h : 'overview';
+    }
+
+    function switchTab(tab, updateHash = true) {
+      if (!VALID_TABS.includes(tab)) tab = 'overview';
+      activeMainTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const isTarget = b.dataset.tab === tab;
+        b.classList.toggle('active', isTarget);
+        b.setAttribute('aria-selected', isTarget ? 'true' : 'false');
       });
+      document.getElementById('overviewTab').style.display = tab === 'overview' ? 'block' : 'none';
+      document.getElementById('sleepTab').style.display = tab === 'sleep' ? 'block' : 'none';
+      document.getElementById('inbodyTab').style.display = tab === 'inbody' ? 'block' : 'none';
+      if (updateHash && window.location.hash !== '#' + tab) {
+        history.replaceState(null, '', '#' + tab);
+      }
+      if (tab === 'sleep' && sleepHistoryChart) {
+        requestAnimationFrame(() => {
+          sleepHistoryChart.resize();
+          sleepHistoryChart.update('none');
+        });
+      }
+      if (tab === 'inbody') {
+        if (!inbodyLoaded) {
+          inbodyLoaded = true;
+          loadInbodyScans();
+          loadWorkouts();
+        } else {
+          renderWorkoutsList();
+        }
+      }
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab, true));
     });
+
+    window.addEventListener('hashchange', () => switchTab(getTabFromHash(), false));
 
     let cachedWorkouts = [];
     let workoutVolumeChart = null;
@@ -3128,7 +3231,14 @@
       }
     }
 
-    document.getElementById('dateSelect').addEventListener('change', e => loadDashboard(e.target.value));
+    document.getElementById('dateSelect').addEventListener('change', e => {
+      const val = e.target.value;
+      if (val) {
+        workoutAnchorDate = new Date(val + 'T12:00:00');
+        if (inbodyLoaded) renderWorkoutsList();
+      }
+      loadDashboard(val);
+    });
     document.getElementById('syncTodayBtn').addEventListener('click', e => runSync(1, e.currentTarget));
     document.getElementById('syncBtn').addEventListener('click', e => runSync(30, e.currentTarget));
 
@@ -3168,7 +3278,11 @@
       const connected = await refreshXiaomiStatus();
       if (connected) {
         const initialDate = new URLSearchParams(window.location.search).get('date') || '';
+        if (initialDate) {
+          workoutAnchorDate = new Date(initialDate + 'T12:00:00');
+        }
         await loadDashboard(initialDate);
+        switchTab(getTabFromHash(), true);
       }
     })();
   </script>

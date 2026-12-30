@@ -75,32 +75,25 @@ $$v(m) = \begin{cases} \max\{v_k : k \in \text{Wearable}(m)\} & \text{if } \text
 
 ---
 
-## 5. Rule-Based Sleep Score ($0\text{–}100$) & Stage Conservation
+## 5. Transparent Sleep Score ($0\text{–}100$) & Sleep Regularity
 
-For a night with total sleep duration $D > 0$ (minutes), Deep $D_d$, Light $D_l$, REM $D_r$, Awake $D_a$, awakening count $c_a$, and bedtime relative to 18:00 local time $h_{\text{bed}}$:
+For a main sleep session with total duration $D \ge 180\text{ min}$ (3h), awakening count $c_a$, awake minutes $D_a$, and rolling 13-night prior bedtime baseline $\bar{b}_{13}$ (using continuous minutes-from-noon in UTC+7 to handle midnight wrap-around):
 
-$$S_{\text{sleep}} = P_{\text{dur}} + P_{\text{deep}} + P_{\text{rem}} + P_{\text{bed}} + P_{\text{cont}}$$
+$$\Delta b = b_{\text{today}} - \bar{b}_{13}, \qquad S_{\text{sleep}} = P_{\text{dur}} + P_{\text{cons}} + P_{\text{cont}}$$
 
-| Component | Weight | Optimal Window (Normal) | Status Mapping |
-| :--- | :---: | :---: | :--- |
-| Duration ($P_{\text{dur}}$) | 35 | $7\text{h}\text{–}9\text{h}$ ($420\text{–}540\text{m}$) | $<7\text{h}$ Low, $>9.5\text{h}$ High |
-| Deep % ($P_{\text{deep}}$) | 20 | $15\%\text{–}25\%$ | $<15\%$ Low, $>25\%$ High |
-| REM % ($P_{\text{rem}}$) | 20 | $20\%\text{–}25\%$ | $<20\%$ Low, $>25\%$ High |
-| Bedtime ($P_{\text{bed}}$) | 15 | $22{:}00\text{–}23{:}30$ ($h_{\text{bed}} \in [4.0, 5.5]$) | $<22{:}00$ Early, $>23{:}30$ Late |
-| Continuity ($P_{\text{cont}}$) | 10 | $c_a \le 1 \land D_a \le 15\text{m}$ | $c_a \ge 2 \lor D_a > 15\text{m}$ High |
+| Component | Weight | Rule |
+| :--- | :---: | :--- |
+| Duration ($P_{\text{dur}}$) | 50 | $50$ for $D \in [420, 540]\text{m}$ (7–9h); linear ramp $0 \to 50$ on $[180, 420]\text{m}$; $-5\text{ pts/h}$ above 9h (floor $35$). |
+| Bedtime Consistency ($P_{\text{cons}}$) | 30 | $30$ if $|\Delta b| \le 15\text{m}$; linear decay $30 \to 0$ on $(15, 120]\text{m}$; neutral $24$ when no prior baseline exists. |
+| Continuity ($P_{\text{cont}}$) | 20 | $\text{clamp}(20 - 4 \cdot \max(0, c_a - 1) - 0.25 \cdot \max(0, D_a - 15), 0, 20)$. |
+
+### Regularity Spread (Sample SD)
+Over up to 14 nights (prior 13 + today, requiring $N \ge 3$), bedtime and wake-up sample standard deviations are computed as:
+
+$$\text{SD} = \sqrt{\frac{1}{N-1}\sum_{i=1}^{N}(X_i - \bar{X})^2}$$
+
+with $\text{SD} \le 30\text{m}$ classified as very regular, $30\text{–}60\text{m}$ moderate, and $>60\text{m}$ irregular.
 
 ### Proofs
-1. **Closed-interval bound:**
-   - Upper bound: $35 + 20 + 20 + 15 + 10 = 100$.
-   - Lower bound ($D > 0$): $8 + 6 + 6 + 4 + 3 = 27 \ge 0$.
-   - Hence $S_{\text{sleep}} \in [0, 100]$ without overflow.
-2. **Stage conservation identity (real night `2026-12-26`):**
-   - $D_d = 83\text{m}$, $D_l = 224\text{m}$, $D_r = 94\text{m} \implies D_d + D_l + D_r = 401\text{m} \equiv D$.
-   - $\frac{83}{401} + \frac{224}{401} + \frac{94}{401} = 20.70\% + 55.86\% + 23.44\% = 100.00\%$.
-3. **Worked numerical check (`2026-12-26`, bedtime `00:56` VN, $c_a = 1$, $D_a = 8\text{m}$):**
-   - $P_{\text{dur}} = \text{round}(35 \times 401 / 420) = 33$ (`Low`)
-   - $P_{\text{deep}} = 20$ (`Normal`, $20.70\% \in [15\%, 25\%]$)
-   - $P_{\text{rem}} = 20$ (`Normal`, $23.44\% \in [20\%, 25\%]$)
-   - $P_{\text{bed}} = 4$ (`Late`, $00{:}56$ is past $00{:}30$)
-   - $P_{\text{cont}} = 8$ (`Normal`, $1$ awakening)
-   - $S_{\text{sleep}} = 33 + 20 + 20 + 4 + 8 = 85 / 100$.
+1. **Closed-interval bound:** $P_{\text{dur}} \in [0, 50]$, $P_{\text{cons}} \in [0, 30]$, $P_{\text{cont}} \in [0, 20] \implies S_{\text{sleep}} \in [0, 100]$.
+2. **Midnight wrap-around continuity:** Mapping local minutes $m < 720 \mapsto m + 1440$ maps `23:30` to $1410$ and `00:15` to $1455$, yielding $\Delta b = +45\text{m}$ rather than $-1395\text{m}$.

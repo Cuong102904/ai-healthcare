@@ -1,7 +1,7 @@
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, DeduplicatedHrStream, EnergyPayload, HrSample, HrZonesMinutes,
-    Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, SleepSegment,
-    StepTier, StrainLevel, StrainMethod, UserProfile,
+    Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, SleepRegularity,
+    SleepScoreBreakdown, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -692,6 +692,20 @@ pub fn recompute_all_days(
             Some(bucket.stress_values.iter().sum::<f64>() / bucket.stress_values.len() as f64)
         };
 
+        let sleep_regularity = compute_sleep_regularity(
+            date,
+            &prior_summaries,
+            bucket.sleep_minutes,
+            bucket.sleep_bedtime,
+            bucket.sleep_wakeup,
+        );
+        let sleep_score = compute_sleep_score(
+            bucket.sleep_minutes,
+            sleep_regularity.as_ref().and_then(|r| r.bedtime_delta_min),
+            bucket.sleep_awake_count,
+            bucket.sleep_awake_minutes,
+        );
+
         let summary = DailySummary {
             date: date.to_string(),
             total_steps: bucket.total_steps,
@@ -718,6 +732,8 @@ pub fn recompute_all_days(
             sleep_bedtime: bucket.sleep_bedtime,
             sleep_wakeup: bucket.sleep_wakeup,
             sleep_segments: bucket.sleep_segments,
+            sleep_regularity,
+            sleep_score,
             spo2_avg,
             spo2_min,
             stress_avg,
@@ -737,6 +753,131 @@ pub fn recompute_all_days(
     }
 
     results
+}
+
+fn bedtime_clock_min_vn(ts: i64) -> f64 {
+    let mins = ((ts + 7 * 3600).rem_euclid(86400)) as f64 / 60.0;
+    if mins < 720.0 { mins + 1440.0 } else { mins }
+}
+
+fn wakeup_clock_min_vn(ts: i64) -> f64 {
+    let mins = ((ts + 7 * 3600).rem_euclid(86400)) as f64 / 60.0;
+    if mins > 1080.0 { mins - 1440.0 } else { mins }
+}
+
+fn sample_std_dev(values: &[f64]) -> Option<f64> {
+    if values.len() < 3 {
+        return None;
+    }
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    let var = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (values.len() - 1) as f64;
+    Some(var.sqrt())
+}
+
+pub fn compute_sleep_regularity(
+    date: LocalDate,
+    prior_summaries: &BTreeMap<LocalDate, DailySummary>,
+    sleep_minutes: f64,
+    sleep_bedtime: Option<i64>,
+    sleep_wakeup: Option<i64>,
+) -> Option<SleepRegularity> {
+    if sleep_minutes < 180.0 || (sleep_bedtime.is_none() && sleep_wakeup.is_none()) {
+        return None;
+    }
+
+    let window_start = LocalDate::from_naive(date.as_naive() - Duration::days(13));
+    let mut prior_bedtimes = Vec::new();
+    let mut prior_wakeups = Vec::new();
+
+    for (d, s) in prior_summaries.range(window_start..date) {
+        if *d >= date || s.sleep_minutes < 180.0 {
+            continue;
+        }
+        if let Some(bt) = s.sleep_bedtime {
+            prior_bedtimes.push(bedtime_clock_min_vn(bt));
+        }
+        if let Some(wu) = s.sleep_wakeup {
+            prior_wakeups.push(wakeup_clock_min_vn(wu));
+        }
+    }
+
+    let bedtime_delta_min = sleep_bedtime.and_then(|bt| {
+        if prior_bedtimes.is_empty() {
+            None
+        } else {
+            let mean = prior_bedtimes.iter().sum::<f64>() / prior_bedtimes.len() as f64;
+            Some((bedtime_clock_min_vn(bt) - mean).round())
+        }
+    });
+
+    let wakeup_delta_min = sleep_wakeup.and_then(|wu| {
+        if prior_wakeups.is_empty() {
+            None
+        } else {
+            let mean = prior_wakeups.iter().sum::<f64>() / prior_wakeups.len() as f64;
+            Some((wakeup_clock_min_vn(wu) - mean).round())
+        }
+    });
+
+    let mut all_bedtimes = prior_bedtimes.clone();
+    if let Some(bt) = sleep_bedtime {
+        all_bedtimes.push(bedtime_clock_min_vn(bt));
+    }
+    let mut all_wakeups = prior_wakeups.clone();
+    if let Some(wu) = sleep_wakeup {
+        all_wakeups.push(wakeup_clock_min_vn(wu));
+    }
+
+    Some(SleepRegularity {
+        baseline_nights: prior_bedtimes.len().max(prior_wakeups.len()) as u32,
+        bedtime_delta_min,
+        wakeup_delta_min,
+        bedtime_sd_min: sample_std_dev(&all_bedtimes).map(|v| (v * 10.0).round() / 10.0),
+        wakeup_sd_min: sample_std_dev(&all_wakeups).map(|v| (v * 10.0).round() / 10.0),
+    })
+}
+
+pub fn compute_sleep_score(
+    sleep_minutes: f64,
+    bedtime_delta_min: Option<f64>,
+    awake_count: u32,
+    awake_minutes: f64,
+) -> Option<SleepScoreBreakdown> {
+    if sleep_minutes < 180.0 {
+        return None;
+    }
+
+    let duration_pts = if sleep_minutes <= 420.0 {
+        (50.0 * ((sleep_minutes - 180.0) / 240.0).clamp(0.0, 1.0)).round() as u32
+    } else if sleep_minutes <= 540.0 {
+        50
+    } else {
+        let extra_hours = (sleep_minutes - 540.0) / 60.0;
+        (50.0 - 5.0 * extra_hours).clamp(35.0, 50.0).round() as u32
+    };
+
+    let consistency_pts = match bedtime_delta_min {
+        Some(delta) => {
+            let abs_delta = delta.abs();
+            if abs_delta <= 15.0 {
+                30
+            } else {
+                (30.0 * (1.0 - (abs_delta - 15.0) / 105.0).clamp(0.0, 1.0)).round() as u32
+            }
+        }
+        None => 24,
+    };
+
+    let interrupt_penalty =
+        4.0 * awake_count.saturating_sub(1) as f64 + (awake_minutes - 15.0).max(0.0) * 0.25;
+    let continuity_pts = (20.0 - interrupt_penalty).clamp(0.0, 20.0).round() as u32;
+
+    Some(SleepScoreBreakdown {
+        total: (duration_pts + consistency_pts + continuity_pts).min(100),
+        duration_pts,
+        consistency_pts,
+        continuity_pts,
+    })
 }
 
 fn evaluate_readiness(

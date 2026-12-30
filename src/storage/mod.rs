@@ -298,6 +298,8 @@ impl Database {
             "bedtime": summary.sleep_bedtime,
             "wakeup": summary.sleep_wakeup,
             "segments": summary.sleep_segments,
+            "regularity": summary.sleep_regularity,
+            "score": summary.sleep_score,
         });
         sqlx::query(
             "INSERT INTO daily_summaries (
@@ -441,6 +443,14 @@ impl Database {
                 .cloned()
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
+            let sleep_regularity: Option<crate::domain::types::SleepRegularity> = sleep_detail
+                .get("regularity")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
+            let sleep_score: Option<crate::domain::types::SleepScoreBreakdown> = sleep_detail
+                .get("score")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
 
             summaries.push(DailySummary {
                 date: r.get("date"),
@@ -468,6 +478,8 @@ impl Database {
                 sleep_bedtime,
                 sleep_wakeup,
                 sleep_segments,
+                sleep_regularity,
+                sleep_score,
                 spo2_avg: r.get("spo2_avg"),
                 spo2_min: r.get("spo2_min"),
                 stress_avg: r.get("stress_avg"),
