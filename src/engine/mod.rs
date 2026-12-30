@@ -1,3 +1,5 @@
+pub mod strength;
+
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, DeduplicatedHrStream, EnergyPayload, HrSample, HrZonesMinutes,
     Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, SleepRegularity,
@@ -740,6 +742,12 @@ pub fn recompute_all_days(
             strain_score,
             strain_level,
             strain_method,
+            muscular_load: 0.0,
+            muscular_au: 0.0,
+            combined_strain_score: strain_score,
+            combined_strain_level: strain_level,
+            strength_tonnage_kg: 0.0,
+            strength_sets: 0,
             is_valid_baseline_day,
             baseline_days_count,
             readiness_status,
@@ -1311,4 +1319,75 @@ pub fn evaluate_multi_flag_readiness(
         ewma_28d,
         energy_availability,
     }
+}
+
+pub fn apply_strength_loads_to_summaries(
+    summaries: &mut [DailySummary],
+    daily_strength: &BTreeMap<String, strength::DailyStrengthLoad>,
+) {
+    for summary in summaries.iter_mut() {
+        if let Some(load) = daily_strength.get(&summary.date) {
+            summary.muscular_load = load.muscular_load;
+            summary.muscular_au = load.muscular_au;
+            summary.strength_tonnage_kg = load.tonnage_kg;
+            summary.strength_sets = load.working_sets;
+            let (combined, level) = strength::combine_cardio_and_muscular_strain(
+                summary.strain_score,
+                load.muscular_au,
+            );
+            summary.combined_strain_score = combined;
+            summary.combined_strain_level = level;
+        } else {
+            summary.muscular_load = 0.0;
+            summary.muscular_au = 0.0;
+            summary.strength_tonnage_kg = 0.0;
+            summary.strength_sets = 0;
+            summary.combined_strain_score = summary.strain_score;
+            summary.combined_strain_level = summary.strain_level;
+        }
+    }
+}
+
+pub fn append_strength_context_flag(
+    eval: &mut MultiFlagEvaluation,
+    muscular_load_today: f64,
+    strength_tonnage_today: f64,
+    strength_sets_today: u32,
+    mrv_exceeded_muscles: &[String],
+) {
+    use crate::domain::types::{FlagDomain, FlagSeverity, ReadinessFlag};
+    if strength_sets_today == 0 && mrv_exceeded_muscles.is_empty() {
+        return;
+    }
+    let has_mrv_breach = !mrv_exceeded_muscles.is_empty();
+    let severity = if has_mrv_breach {
+        FlagSeverity::Advisory
+    } else {
+        FlagSeverity::Clear
+    };
+    let value_summary = if has_mrv_breach {
+        format!("MRV+: {}", mrv_exceeded_muscles.join(", "))
+    } else {
+        format!(
+            "Load {:.0} · {} sets · {:.0} kg",
+            muscular_load_today, strength_sets_today, strength_tonnage_today
+        )
+    };
+    let detail = if has_mrv_breach {
+        format!(
+            "Weekly effective sets exceeded RP MRV landmarks for {}. Consider extra recovery or a deload.",
+            mrv_exceeded_muscles.join(", ")
+        )
+    } else {
+        "Muscular load captured from logged resistance sets (proximity to failure, systemic factor, relative volume). Integrated into combined strain alongside HR TRIMP.".to_string()
+    };
+    eval.flags.push(ReadinessFlag {
+        id: "context_strength".to_string(),
+        domain: FlagDomain::StrengthContext,
+        label: "Strength & Muscular Load".to_string(),
+        severity,
+        value_summary,
+        detail,
+        citation: "WHOOP Muscular Load concept; RP Volume Landmarks (Israetel)".to_string(),
+    });
 }

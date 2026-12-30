@@ -1,0 +1,130 @@
+.sleep-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.hypnogram-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding: 8px 0 4px;
+}
+
+.sleep-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+.sleep-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sleep-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.sleep-eval-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.sleep-metric-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 90px 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 0.84rem;
+}
+
+.sleep-metric-row:last-child {
+  border-bottom: 0;
+}
+
+.range-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: visible;
+}
+
+.range-normal {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.32);
+  border: 1px solid rgba(16, 185, 129, 0.55);
+}
+
+.range-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #0b111b;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.chip-normal { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+.chip-low { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+.chip-high { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+.chip-late { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+
+@media (max-width: 900px) {
+  .sleep-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sleep-eval-grid {
+    grid-template-columns: 1fr;
+  }
+  .sleep-metric-row {
+    grid-template-columns: 100px 1fr 78px 66px;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .sleep-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .sleep-metric-row {
+    grid-template-columns: 1fr auto auto;
+    row-gap: 8px;
+  }
+  .sleep-metric-row .range-track {
+    grid-column: 1 / -1;
+    order: 4;
+  }
+}
+
+.hypnogram-wrap svg {
+  min-width: 540px;
+}

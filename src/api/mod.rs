@@ -1,47 +1,31 @@
-use crate::domain::types::{DailySummary, InBodyScan, UserProfile};
+mod inbody;
+mod strength;
+mod xiaomi;
+
+pub use inbody::InBodyOcrRequest;
+pub use xiaomi::{Verify2faRequest, XiaomiLoginRequest, XiaomiStatusResponse};
+
+use crate::domain::strength::VolumeZone;
+use crate::domain::types::{DailySummary, UserProfile};
 use crate::storage::Database;
-use crate::xiaomi::auth::{
-    LoginOutcome, PendingTwoFactor, XiaomiAuthError, finish_2fa, login_with_password,
-};
-use crate::xiaomi::sync::{XiaomiSyncReport, recompute_and_store, sync_xiaomi_cloud};
-use axum::extract::{DefaultBodyLimit, Query, State};
+use crate::xiaomi::auth::PendingTwoFactor;
+use crate::xiaomi::sync::recompute_and_store;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
-use axum::response::{Html, IntoResponse};
-use axum::routing::{get, post};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use base64::Engine;
+use chrono::NaiveDate;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<Database>,
     pub pending_2fa: Arc<Mutex<Option<PendingTwoFactor>>>,
     pub ocr_semaphore: Arc<tokio::sync::Semaphore>,
-}
-
-struct TempFileGuard(PathBuf);
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-fn detect_image_ext(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
-        Some("jpg")
-    } else if bytes.len() >= 8 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
-        Some("png")
-    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some("webp")
-    } else {
-        None
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,33 +36,6 @@ pub struct DashboardQuery {
 #[derive(Debug, Deserialize)]
 pub struct SyncQuery {
     pub days: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct XiaomiLoginRequest {
-    pub username: String,
-    pub password: String,
-    pub region: Option<String>,
-    pub captcha_code: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Verify2faRequest {
-    pub code: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct XiaomiStatusResponse {
-    pub connected: bool,
-    pub imap_configured: bool,
-    pub user_id: Option<String>,
-    pub region: Option<String>,
-    pub updated_at: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct InBodyOcrRequest {
-    pub image_base64: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,23 +56,58 @@ struct CheckinsQuery {
     days: Option<i64>,
 }
 
+pub(super) fn gen_hex_id(prefix: &str, bytes_len: usize) -> String {
+    let mut buf = vec![0u8; bytes_len];
+    rand::thread_rng().fill_bytes(&mut buf);
+    let hex: String = buf.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{prefix}_{hex}")
+}
+
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
+        .route("/static/css/{file}", get(serve_css))
+        .route("/static/js/{file}", get(serve_js))
+        .route("/static/exercises/{file}", get(serve_exercise_image))
         .route("/api/health", get(health_check))
         .route("/api/profile", get(get_profile).put(update_profile))
-        .route("/api/xiaomi/status", get(xiaomi_status))
-        .route("/api/xiaomi/login", post(xiaomi_login))
-        .route("/api/xiaomi/verify-2fa", post(xiaomi_verify_2fa))
-        .route("/api/xiaomi/logout", post(xiaomi_logout))
-        .route("/api/sync", post(trigger_sync))
+        .route("/api/xiaomi/status", get(xiaomi::xiaomi_status))
+        .route("/api/xiaomi/login", post(xiaomi::xiaomi_login))
+        .route("/api/xiaomi/verify-2fa", post(xiaomi::xiaomi_verify_2fa))
+        .route("/api/xiaomi/logout", post(xiaomi::xiaomi_logout))
+        .route("/api/sync", post(xiaomi::trigger_sync))
         .route("/api/dashboard", get(get_dashboard))
         .route("/api/checkins", get(list_checkins).post(save_checkin))
         .route("/api/workouts", get(list_workouts))
-        .route("/api/inbody", get(list_inbody).post(save_inbody))
+        .route(
+            "/api/strength/exercises",
+            get(strength::list_strength_exercises).post(strength::create_strength_exercise),
+        )
+        .route(
+            "/api/strength/exercises/{id}",
+            delete(strength::delete_strength_exercise),
+        )
+        .route(
+            "/api/strength/sessions",
+            get(strength::list_strength_sessions_api).post(strength::create_strength_session_api),
+        )
+        .route(
+            "/api/strength/sessions/{id}",
+            get(strength::get_strength_session_api)
+                .put(strength::update_strength_session_api)
+                .delete(strength::delete_strength_session_api),
+        )
+        .route(
+            "/api/strength/analytics",
+            get(strength::get_strength_analytics),
+        )
+        .route(
+            "/api/inbody",
+            get(inbody::list_inbody).post(inbody::save_inbody),
+        )
         .route(
             "/api/inbody/ocr",
-            post(ocr_inbody).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+            post(inbody::ocr_inbody).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
         )
         .with_state(state)
 }
@@ -124,164 +116,93 @@ async fn serve_index() -> Html<&'static str> {
     Html(include_str!("../../static/index.html"))
 }
 
-async fn health_check() -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "status": "ok" }))
-}
-
-async fn xiaomi_status(State(state): State<AppState>) -> impl IntoResponse {
-    let imap_configured = std::env::var("GMAIL_USER").is_ok_and(|v| !v.trim().is_empty())
-        && std::env::var("GMAIL_APP_PASSWORD").is_ok_and(|v| !v.trim().is_empty());
-
-    match state.db.get_xiaomi_session().await {
-        Ok(Some(s)) => (
+async fn serve_static_asset(
+    subdir: &str,
+    file: &str,
+    stem: &str,
+    allow_hyphen: bool,
+    content_type: &'static str,
+    cache_control: &'static str,
+) -> Response {
+    let valid_name = !stem.is_empty()
+        && file.len() <= 80
+        && stem.chars().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || (allow_hyphen && c == '-')
+        });
+    if !valid_name {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("static")
+        .join(subdir)
+        .join(file);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => (
             StatusCode::OK,
-            Json(XiaomiStatusResponse {
-                connected: true,
-                imap_configured,
-                user_id: Some(s.user_id),
-                region: Some(s.region),
-                updated_at: Some(s.updated_at),
-            }),
+            [
+                (axum::http::header::CONTENT_TYPE, content_type),
+                (axum::http::header::CACHE_CONTROL, cache_control),
+            ],
+            bytes,
         )
             .into_response(),
-        Ok(None) => (
-            StatusCode::OK,
-            Json(XiaomiStatusResponse {
-                connected: false,
-                imap_configured,
-                user_id: None,
-                region: None,
-                updated_at: None,
-            }),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-async fn xiaomi_login(
-    State(state): State<AppState>,
-    Json(req): Json<XiaomiLoginRequest>,
-) -> impl IntoResponse {
-    let region = req.region.as_deref().unwrap_or("sg");
-    match login_with_password(
-        &req.username,
-        &req.password,
-        region,
-        req.captcha_code.as_deref(),
+async fn serve_css(Path(file): Path<String>) -> Response {
+    let Some(stem) = file.strip_suffix(".css") else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    serve_static_asset(
+        "css",
+        &file,
+        stem,
+        true,
+        "text/css; charset=utf-8",
+        "no-cache",
     )
     .await
-    {
-        Ok(LoginOutcome::Authenticated(session)) => {
-            match state.db.upsert_xiaomi_session(&session).await {
-                Ok(()) => (
-                    StatusCode::OK,
-                    Json(serde_json::json!({
-                        "connected": true,
-                        "user_id": session.user_id,
-                        "region": session.region,
-                    })),
-                )
-                    .into_response(),
-                Err(e) => (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": e.to_string() })),
-                )
-                    .into_response(),
-            }
-        }
-        Ok(LoginOutcome::TwoFactorPending(pending)) => {
-            let method = pending.method.clone();
-            let hint = pending.hint.clone();
-            if let Ok(mut guard) = state.pending_2fa.lock() {
-                *guard = Some(pending);
-            }
-            (
-                StatusCode::ACCEPTED,
-                Json(serde_json::json!({
-                    "two_factor_required": true,
-                    "method": method,
-                    "hint": hint,
-                })),
-            )
-                .into_response()
-        }
-        Err(XiaomiAuthError::CaptchaRequired { captcha_url }) => (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({
-                "error": "captcha_required",
-                "captcha_url": captcha_url,
-            })),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
 }
 
-async fn xiaomi_verify_2fa(
-    State(state): State<AppState>,
-    Json(req): Json<Verify2faRequest>,
-) -> impl IntoResponse {
-    let pending = state.pending_2fa.lock().ok().and_then(|mut g| g.take());
-    let Some(pending) = pending else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "No active 2FA session. Please click Sign In again." })),
-        )
-            .into_response();
+async fn serve_js(Path(file): Path<String>) -> Response {
+    let Some(stem) = file.strip_suffix(".js") else {
+        return StatusCode::BAD_REQUEST.into_response();
     };
-
-    match finish_2fa(&pending, &req.code).await {
-        Ok(session) => match state.db.upsert_xiaomi_session(&session).await {
-            Ok(()) => (
-                StatusCode::OK,
-                Json(serde_json::json!({
-                    "connected": true,
-                    "user_id": session.user_id,
-                    "region": session.region,
-                })),
-            )
-                .into_response(),
-            Err(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response(),
-        },
-        Err(e) => {
-            if let Ok(mut g) = state.pending_2fa.lock() {
-                *g = Some(pending);
-            }
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response()
-        }
-    }
+    serve_static_asset(
+        "js",
+        &file,
+        stem,
+        true,
+        "application/javascript; charset=utf-8",
+        "no-cache",
+    )
+    .await
 }
 
-async fn xiaomi_logout(State(state): State<AppState>) -> impl IntoResponse {
-    match state.db.delete_xiaomi_session().await {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "connected": false })),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
+async fn serve_exercise_image(Path(file): Path<String>) -> Response {
+    let (stem, content_type) = if let Some(s) = file.strip_suffix(".webp") {
+        (s, "image/webp")
+    } else if let Some(s) = file.strip_suffix(".jpg") {
+        (s, "image/jpeg")
+    } else if let Some(s) = file.strip_suffix(".png") {
+        (s, "image/png")
+    } else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    serve_static_asset(
+        "exercises",
+        &file,
+        stem,
+        false,
+        content_type,
+        "public, max-age=86400",
+    )
+    .await
+}
+
+async fn health_check() -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "status": "ok" }))
 }
 
 async fn get_profile(State(state): State<AppState>) -> impl IntoResponse {
@@ -306,21 +227,6 @@ async fn update_profile(
         }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
-}
-
-async fn trigger_sync(
-    State(state): State<AppState>,
-    Query(query): Query<SyncQuery>,
-) -> impl IntoResponse {
-    let days = query.days.unwrap_or(30);
-    match sync_xiaomi_cloud(&state.db, days).await {
-        Ok(report) => (StatusCode::OK, Json::<XiaomiSyncReport>(report)).into_response(),
-        Err(e) => (
-            StatusCode::BAD_GATEWAY,
             Json(serde_json::json!({ "error": e.to_string() })),
         )
             .into_response(),
@@ -361,7 +267,16 @@ async fn get_dashboard(
 
     let mut chronological = summaries.clone();
     chronological.reverse();
-    let all_daily_loads: Vec<f64> = chronological.iter().map(|s| s.strain_score).collect();
+    let all_daily_loads: Vec<f64> = chronological
+        .iter()
+        .map(|s| {
+            if s.combined_strain_score > 0.0 {
+                s.combined_strain_score
+            } else {
+                s.strain_score
+            }
+        })
+        .collect();
     let ewma_7d_all = crate::engine::compute_ewma_series(&all_daily_loads, 7);
     let ewma_28d_all = crate::engine::compute_ewma_series(&all_daily_loads, 28);
     let active_kcal_today = selected.as_ref().map_or(0.0, |s| s.active_kcal);
@@ -417,7 +332,16 @@ async fn get_dashboard(
         .filter(|s| s.sleep_minutes > 0.0)
         .map(|s| s.sleep_minutes / 60.0)
         .collect();
-    let daily_loads: Vec<f64> = upto_selected.iter().map(|s| s.strain_score).collect();
+    let daily_loads: Vec<f64> = upto_selected
+        .iter()
+        .map(|s| {
+            if s.combined_strain_score > 0.0 {
+                s.combined_strain_score
+            } else {
+                s.strain_score
+            }
+        })
+        .collect();
     let checkins_upto: Vec<_> = match selected_date {
         Some(d) => checkins
             .iter()
@@ -435,7 +359,7 @@ async fn get_dashboard(
         None => inbody_scans.clone(),
     };
 
-    let multi_flag = Some(crate::engine::evaluate_multi_flag_readiness(
+    let mut eval = crate::engine::evaluate_multi_flag_readiness(
         &rhr_history,
         &sleep_hours_history,
         7.5,
@@ -443,7 +367,45 @@ async fn get_dashboard(
         &daily_loads,
         eee_for_ea,
         &scans_upto,
-    ));
+    );
+    let mrv_exceeded_muscles: Vec<String> =
+        match selected_date.and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()) {
+            Some(anchor) => {
+                let (ws, we) = crate::engine::strength::iso_week_bounds(anchor);
+                let ws_str = ws.format("%Y-%m-%d").to_string();
+                let we_str = we.format("%Y-%m-%d").to_string();
+                let week_sessions = state
+                    .db
+                    .list_strength_sessions(Some(&ws_str), Some(&we_str), 100)
+                    .await
+                    .unwrap_or_default();
+                if week_sessions.is_empty() {
+                    Vec::new()
+                } else {
+                    let exercises = state.db.get_exercises_map().await.unwrap_or_default();
+                    crate::engine::strength::compute_weekly_muscle_volumes(
+                        &week_sessions,
+                        &exercises,
+                        profile.weight_kg,
+                    )
+                    .into_iter()
+                    .filter(|m| m.zone == VolumeZone::AboveMrv)
+                    .map(|m| m.label)
+                    .collect()
+                }
+            }
+            None => Vec::new(),
+        };
+    if let Some(sel) = selected.as_ref() {
+        crate::engine::append_strength_context_flag(
+            &mut eval,
+            sel.muscular_load,
+            sel.strength_tonnage_kg,
+            sel.strength_sets,
+            &mrv_exceeded_muscles,
+        );
+    }
+    let multi_flag = Some(eval);
 
     let mut trend: Vec<DailySummary> = summaries.into_iter().take(14).collect();
     trend.reverse();
@@ -513,7 +475,7 @@ async fn save_checkin(
 }
 
 async fn list_workouts(State(state): State<AppState>) -> impl IntoResponse {
-    let raw_list = match state.db.list_workout_records(100).await {
+    let raw_list = match state.db.list_workout_records_with_ids(100).await {
         Ok(v) => v,
         Err(e) => {
             return (
@@ -523,9 +485,34 @@ async fn list_workouts(State(state): State<AppState>) -> impl IntoResponse {
                 .into_response();
         }
     };
+    let profile = state.db.get_profile().await.unwrap_or_default();
+    let exercises = state.db.get_exercises_map().await.unwrap_or_default();
+    let strength_sessions = state
+        .db
+        .list_strength_sessions(None, None, 300)
+        .await
+        .unwrap_or_default();
+    let mut linked_by_sport_id: HashMap<String, serde_json::Value> = HashMap::new();
+    for ss in &strength_sessions {
+        if let Some(ref sport_id) = ss.mi_sport_record_id {
+            let metrics =
+                crate::engine::strength::compute_session_metrics(ss, &exercises, profile.weight_kg);
+            linked_by_sport_id.insert(
+                sport_id.clone(),
+                serde_json::json!({
+                    "id": ss.id,
+                    "title": ss.title,
+                    "date": ss.date,
+                    "working_sets": metrics.working_sets,
+                    "tonnage_kg": (metrics.tonnage_kg * 10.0).round() / 10.0,
+                    "muscular_load": (metrics.muscular_load * 10.0).round() / 10.0,
+                }),
+            );
+        }
+    }
 
     let mut workouts = Vec::with_capacity(raw_list.len());
-    for raw in raw_list {
+    for (record_id, raw) in raw_list {
         let Ok(item) = serde_json::from_str::<serde_json::Value>(&raw) else {
             continue;
         };
@@ -583,7 +570,9 @@ async fn list_workouts(State(state): State<AppState>) -> impl IntoResponse {
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
 
+        let linked_strength = linked_by_sport_id.get(&record_id).cloned();
         workouts.push(serde_json::json!({
+            "id": record_id,
             "category": category,
             "start_time": start_ts,
             "duration_min": (duration_sec as f64 / 60.0),
@@ -600,7 +589,8 @@ async fn list_workouts(State(state): State<AppState>) -> impl IntoResponse {
                 "aerobic": z_aerobic,
                 "anaerobic": z_anaerobic,
                 "extreme": z_extreme,
-            }
+            },
+            "linked_strength": linked_strength,
         }));
     }
 
@@ -609,178 +599,4 @@ async fn list_workouts(State(state): State<AppState>) -> impl IntoResponse {
         Json(serde_json::json!({ "workouts": workouts })),
     )
         .into_response()
-}
-
-async fn list_inbody(State(state): State<AppState>) -> impl IntoResponse {
-    match state.db.list_inbody_scans().await {
-        Ok(scans) => (StatusCode::OK, Json(serde_json::json!({ "scans": scans }))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
-}
-
-async fn save_inbody(
-    State(state): State<AppState>,
-    Json(scan): Json<InBodyScan>,
-) -> impl IntoResponse {
-    if let Err(msg) = scan.validate() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": msg })),
-        )
-            .into_response();
-    }
-
-    if let Err(e) = state.db.upsert_inbody_scan(&scan).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response();
-    }
-
-    let is_latest = state
-        .db
-        .list_inbody_scans()
-        .await
-        .ok()
-        .and_then(|scans| scans.first().map(|s| s.test_date == scan.test_date))
-        .unwrap_or(true);
-
-    if is_latest && let Ok(mut profile) = state.db.get_profile().await {
-        profile.weight_kg = scan.weight_kg;
-        profile.bmr_kcal = scan.bmr_kcal;
-        if state.db.upsert_profile(&profile).await.is_ok() {
-            let _ = recompute_and_store(&state.db).await;
-        }
-    }
-
-    (StatusCode::OK, Json(serde_json::json!({ "saved": scan }))).into_response()
-}
-
-async fn ocr_inbody(
-    State(state): State<AppState>,
-    Json(req): Json<InBodyOcrRequest>,
-) -> impl IntoResponse {
-    let Ok(_permit) = state.ocr_semaphore.try_acquire() else {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(serde_json::json!({ "error": "OCR is already running, please wait" })),
-        )
-            .into_response();
-    };
-
-    let raw_b64 = req
-        .image_base64
-        .split_once(',')
-        .map_or(req.image_base64.as_str(), |(_, rhs)| rhs);
-
-    let bytes = match base64::engine::general_purpose::STANDARD.decode(raw_b64.trim()) {
-        Ok(b) => b,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": format!("invalid base64 image: {e}") })),
-            )
-                .into_response();
-        }
-    };
-
-    let Some(ext) = detect_image_ext(&bytes) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "unsupported image format (expected JPEG, PNG, or WEBP)" })),
-        )
-            .into_response();
-    };
-
-    let mut rand_bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut rand_bytes);
-    let rand_hex: String = rand_bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let tmp_path = std::env::temp_dir().join(format!("inbody_ocr_{rand_hex}.{ext}"));
-
-    let mut file = match tokio::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp_path)
-        .await
-    {
-        Ok(f) => f,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("failed to create temp file: {e}") })),
-            )
-                .into_response();
-        }
-    };
-    let _guard = TempFileGuard(tmp_path.clone());
-    if let Err(e) = file.write_all(&bytes).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("failed to write temp image: {e}") })),
-        )
-            .into_response();
-    }
-    drop(file);
-
-    let script_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("scripts")
-        .join("parse_inbody570.py");
-
-    let cmd_future = tokio::process::Command::new("uv")
-        .args(["run", "--with", "rapidocr-onnxruntime", "python3"])
-        .arg(&script_path)
-        .arg(&tmp_path)
-        .output();
-
-    let output = match tokio::time::timeout(Duration::from_secs(60), cmd_future).await {
-        Ok(res) => res,
-        Err(_) => {
-            return (
-                StatusCode::GATEWAY_TIMEOUT,
-                Json(serde_json::json!({ "error": "OCR timed out after 60s" })),
-            )
-                .into_response();
-        }
-    };
-
-    match output {
-        Ok(out) if out.status.success() => {
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            match serde_json::from_str::<serde_json::Value>(&stdout) {
-                Ok(parsed) => (StatusCode::OK, Json(parsed)).into_response(),
-                Err(e) => {
-                    tracing::warn!("invalid ocr json: {e}");
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(serde_json::json!({ "error": "OCR returned invalid JSON" })),
-                    )
-                        .into_response()
-                }
-            }
-        }
-        Ok(out) => {
-            tracing::warn!(
-                "inbody ocr stderr: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": "OCR failed to parse InBody 570 image" })),
-            )
-                .into_response()
-        }
-        Err(e) => {
-            tracing::warn!("failed to spawn ocr: {e}");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": "OCR runner unavailable" })),
-            )
-                .into_response()
-        }
-    }
 }
