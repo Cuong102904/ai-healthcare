@@ -191,8 +191,10 @@ impl Database {
     }
 
     async fn seed_builtin_exercises(&self) -> Result<(), StorageError> {
+        let catalog = builtin_exercises();
+        let catalog_ids: Vec<String> = catalog.iter().map(|e| e.id.clone()).collect();
         let mut tx = self.pool.begin().await?;
-        for ex in builtin_exercises() {
+        for ex in catalog {
             let primary_json = serde_json::to_string(&ex.primary_muscles)?;
             let secondary_json = serde_json::to_string(&ex.secondary_muscles)?;
             let aliases_json = serde_json::to_string(&ex.aliases)?;
@@ -235,6 +237,17 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         }
+        sqlx::query(
+            "DELETE FROM exercises
+             WHERE is_custom = FALSE
+               AND id <> ALL($1)
+               AND NOT EXISTS (
+                   SELECT 1 FROM strength_sets WHERE strength_sets.exercise_id = exercises.id
+               )",
+        )
+        .bind(&catalog_ids)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
