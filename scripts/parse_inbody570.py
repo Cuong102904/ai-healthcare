@@ -314,6 +314,23 @@ def parse_inbody570(image_path: str) -> dict:
                 if m:
                     inbody_score = int(m.group(1))
                     break
+        if inbody_score is None:
+            img = cv2.imread(image_path)
+            if img is not None:
+                ih, iw = img.shape[:2]
+                sx, sy = score_anchor["x"], score_anchor["y"]
+                x1, x2 = max(0, int(sx - 0.02 * iw)), min(iw, int(sx + 0.26 * iw))
+                y1, y2 = max(0, int(sy + 0.002 * ih)), min(ih, int(sy + 0.055 * ih))
+                if x2 > x1 and y2 > y1:
+                    roi = cv2.resize(img[y1:y2, x1:x2], None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                    roi_raw, _ = ocr(roi)
+                    for _, rtxt, _ in (roi_raw or []):
+                        m = re.search(r"(\d{2,3})\s*/", rtxt)
+                        if m:
+                            val = int(m.group(1))
+                            if 30 <= val <= 120:
+                                inbody_score = val
+                                break
 
     target_weight_kg = nearest_num_right(find_anchor("targetweight", 0.55, 0.85, 0.20, 0.35), dx_max=0.30, min_val=30, max_val=150, decimal_only=True)
     weight_control_kg = nearest_num_right(find_anchor("weightcontrol", 0.55, 0.85, 0.22, 0.36), dx_max=0.30, min_val=-50, max_val=50, decimal_only=True)
