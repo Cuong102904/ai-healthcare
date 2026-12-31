@@ -24,21 +24,20 @@ If you wear a **Xiaomi Band** or **Xiaomi Watch**, you have probably hit the sam
 - **InBody 570 Photo Scanner:** Snap a photo of your printed InBody result sheet—even at an angle—and automatically extract all **34 body composition metrics** (Skeletal Muscle Mass, Body Fat %, Visceral Fat, Segmental Lean Analysis, ECW/TBW water balance).
 - **Unified Health Context:** Designed to bring clinical checkup biomarkers and body composition trends alongside your daily wearable data, so your training and recovery targets reflect your real physiology.
 
+![InBody 570 Body Composition](docs/screenshots/inbody-570.png)
+
 ### 3. Weight Training & Hypertrophy Tracking
 - **551 3D Exercises & Interactive Muscle Map:** Log sets, reps, and load with a visual SVG muscle map showing which muscle groups are fresh, stimulated, or fatigued.
 - **Personalized MEV / MAV / MRV Volume Landmarks:** Weekly hypertrophy volume targets adapt to your body composition, training history, and recovery capacity instead of using generic templates.
+
+![Strength Training & Muscle Map](docs/screenshots/strength-training.png)
 
 ### 4. Daily Readiness, Strain & Sleep Analytics
 - **Combined Cardio + Muscular Strain:** Merges Xiaomi heart-rate training load (TRIMP) with your gym lifting volume so strength days actually count toward your fatigue.
 - **Multi-Flag Readiness Score:** Transparent, science-backed daily readiness that explains *why* you should push hard or deload today.
 - **Sleep Debt & Daytime Nap Recovery:** Full sleep stage hypnograms, manual sleep-gap correction, and daytime nap credit.
 
-## Screenshots
-
-- [Overview & Readiness](docs/screenshots/dashboard-main.png)
-- [Sleep Analytics](docs/screenshots/sleep-analytics.png)
-- [Strength Training & Muscle Map](docs/screenshots/strength-training.png)
-- [InBody 570 Body Composition](docs/screenshots/inbody-570.png)
+![Sleep Analytics](docs/screenshots/sleep-analytics.png)
 
 ## Quick Start
 
