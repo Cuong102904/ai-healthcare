@@ -41,11 +41,16 @@ function fmtClockVN(unixSec) {
 
 function renderHypnogramSvg(day) {
   const segs = day.sleep_segments || [];
-  if (!segs.length) {
+  const hasOverrideWindow = Boolean(day.sleep_is_override && day.sleep_bedtime && day.sleep_wakeup && day.sleep_wakeup > day.sleep_bedtime);
+  if (!segs.length && !hasOverrideWindow) {
     return `<div style="color:var(--muted);font-size:0.85rem;padding:24px 0;">No sleep stage timeline recorded for ${day.date}.</div>`;
   }
-  const minTs = day.sleep_bedtime || segs[0].start_ts;
-  const maxTs = day.sleep_wakeup || segs[segs.length - 1].end_ts;
+  const minTs = segs.length
+    ? Math.min(day.sleep_bedtime || segs[0].start_ts, segs[0].start_ts)
+    : day.sleep_bedtime;
+  const maxTs = segs.length
+    ? Math.max(day.sleep_wakeup || segs[segs.length - 1].end_ts, segs[segs.length - 1].end_ts)
+    : day.sleep_wakeup;
   const span = Math.max(1, maxTs - minTs);
   const W = 820, H = 156, padL = 58, padR = 16, padT = 14, padB = 28;
   const plotW = W - padL - padR;
@@ -57,11 +62,40 @@ function renderHypnogramSvg(day) {
     2: { label: 'Deep', y: padT + 90, color: '#a855f7' },
   };
 
+  const defs = `<defs>
+    <pattern id="manualSleepHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="8" fill="rgba(148,163,184,0.14)" />
+      <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(148,163,184,0.45)" stroke-width="2" />
+    </pattern>
+  </defs>`;
+
   let grid = '';
   for (const st of [5, 4, 3, 2]) {
     const m = stageMeta[st];
     grid += `<text x="${padL - 8}" y="${m.y + 14}" text-anchor="end" fill="#94a3b8" font-size="11">${m.label}</text>`;
     grid += `<line x1="${padL}" y1="${m.y + 10}" x2="${W - padR}" y2="${m.y + 10}" stroke="rgba(255,255,255,0.05)" />`;
+  }
+
+  let manualBars = '';
+  const addManualSpan = (startTs, endTs) => {
+    if (endTs - startTs < 300) return;
+    const x = padL + ((startTs - minTs) / span) * plotW;
+    const w = Math.max(4, ((endTs - startTs) / span) * plotW);
+    const durMin = Math.round((endTs - startTs) / 60);
+    const tip = `Manual Sleep Override (unmeasured by watch): ${fmtClockVN(startTs)}–${fmtClockVN(endTs)} (${durMin}m)`;
+    manualBars += `<rect class="info-tip-svg" data-tip="${escHtml(tip)}" x="${x.toFixed(1)}" y="${padT + 6}" width="${w.toFixed(1)}" height="104" rx="4" fill="url(#manualSleepHatch)" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3" style="cursor:pointer;"><title>${escHtml(tip)}</title></rect>`;
+  };
+  if (hasOverrideWindow) {
+    if (!segs.length) {
+      addManualSpan(day.sleep_bedtime, day.sleep_wakeup);
+    } else {
+      if (day.sleep_bedtime < segs[0].start_ts) {
+        addManualSpan(day.sleep_bedtime, segs[0].start_ts);
+      }
+      if (day.sleep_wakeup > segs[segs.length - 1].end_ts) {
+        addManualSpan(segs[segs.length - 1].end_ts, day.sleep_wakeup);
+      }
+    }
   }
 
   let bars = '';
@@ -81,7 +115,7 @@ function renderHypnogramSvg(day) {
     ticks += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#94a3b8" font-size="10">${fmtClockVN(ts)}</text>`;
   }
 
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">${grid}${bars}${ticks}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">${defs}${grid}${manualBars}${bars}${ticks}</svg>`;
 }
 
 function statusChipHtml(status) {

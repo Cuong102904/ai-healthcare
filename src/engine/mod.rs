@@ -738,6 +738,9 @@ pub fn recompute_all_days(
             sleep_regularity,
             sleep_score,
             sleep_is_override: false,
+            sleep_nap_minutes: 0.0,
+            sleep_nap_start: None,
+            sleep_nap_end: None,
             spo2_avg,
             spo2_min,
             stress_avg,
@@ -890,6 +893,9 @@ pub fn compute_sleep_score(
     })
 }
 
+// SCIENCE: Conservative 0.8x sleep-debt credit for self-reported naps to offset sleep-onset overestimation bias.
+pub const NAP_DEBT_CREDIT_FACTOR: f64 = 0.8;
+
 pub fn apply_sleep_overrides(summaries: &mut [DailySummary], overrides: &[SleepOverride]) {
     if overrides.is_empty() {
         return;
@@ -906,6 +912,15 @@ pub fn apply_sleep_overrides(summaries: &mut [DailySummary], overrides: &[SleepO
             s.sleep_minutes =
                 (((ov.wakeup_ts - ov.bedtime_ts) as f64 / 60.0) - ov.awake_minutes).max(0.0);
             s.sleep_is_override = true;
+            if let (Some(ns), Some(ne)) = (ov.nap_start_ts, ov.nap_end_ts) {
+                s.sleep_nap_start = Some(ns);
+                s.sleep_nap_end = Some(ne);
+                s.sleep_nap_minutes = ((ne - ns) as f64 / 60.0).max(0.0);
+            } else {
+                s.sleep_nap_start = None;
+                s.sleep_nap_end = None;
+                s.sleep_nap_minutes = ov.nap_minutes;
+            }
             changed = true;
         }
     }

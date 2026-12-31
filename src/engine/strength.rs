@@ -301,7 +301,8 @@ pub fn compute_weekly_recovery_modifier(ctx: &RecoveryContext<'_>) -> WeeklyReco
         let decay = (-1.0_f64 / 7.0).exp();
         let mut debt = 0.0_f64;
         for s in recent_sleep.iter().rev() {
-            let h = s.sleep_minutes / 60.0;
+            let h = (s.sleep_minutes + crate::engine::NAP_DEBT_CREDIT_FACTOR * s.sleep_nap_minutes)
+                / 60.0;
             if h < 7.5 {
                 debt = debt * decay + (7.5 - h);
             } else {

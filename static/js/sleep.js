@@ -156,6 +156,77 @@ function vnDatetimeLocalToTs(val) {
   return Math.floor(utcMs / 1000);
 }
 
+function tsToVnTime(unixSec) {
+  if (!unixSec) return '';
+  const d = new Date((unixSec + 7 * 3600) * 1000);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function vnDateTimeToTs(dateStr, hhmm) {
+  if (!dateStr || !hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
+  const [y, mo, da] = dateStr.split('-').map(Number);
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const utcMs = Date.UTC(y, mo - 1, da, hh, mm, 0) - 7 * 3600 * 1000;
+  return Math.floor(utcMs / 1000);
+}
+
+function renderNapTimelineSvg(day) {
+  const napMin = Math.round(day.sleep_nap_minutes || 0);
+  if (napMin <= 0) return '';
+  const creditMin = Math.round(napMin * 0.8);
+  const ns = day.sleep_nap_start;
+  const ne = day.sleep_nap_end;
+  if (!ns || !ne || ne <= ns) {
+    return `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px dashed rgba(56,189,248,0.35);font-size:0.8rem;color:var(--muted);">
+      <strong style="color:var(--cyan);">Daytime Nap:</strong> ${napMin}m logged (+${creditMin}m Sleep Debt credit at 0.8×). Set Nap Start & End in Edit Sleep to plot on the daytime axis.
+    </div>`;
+  }
+  const dayStart11 = vnDateTimeToTs(day.date, '11:00');
+  const dayEnd18 = vnDateTimeToTs(day.date, '18:00');
+  const minTs = Math.min(dayStart11, ns - 1800);
+  const maxTs = Math.max(dayEnd18, ne + 1800);
+  const span = Math.max(1, maxTs - minTs);
+  const W = 820, H = 68, padL = 58, padR = 16, padT = 10, padB = 22;
+  const plotW = W - padL - padR;
+
+  const x = padL + ((ns - minTs) / span) * plotW;
+  const w = Math.max(8, ((ne - ns) / span) * plotW);
+  const tip = `Daytime Nap (Manual): ${fmtClockVN(ns)}–${fmtClockVN(ne)} (${napMin}m) • +${creditMin}m Sleep Debt credit (0.8×)`;
+
+  const defs = `<defs>
+    <pattern id="napHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="8" fill="rgba(56,189,248,0.22)" />
+      <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(56,189,248,0.55)" stroke-width="2" />
+    </pattern>
+  </defs>`;
+
+  let ticks = '';
+  const tickCount = 5;
+  for (let i = 0; i <= tickCount; i++) {
+    const ts = Math.round(minTs + (span * i) / tickCount);
+    const tx = padL + (plotW * i) / tickCount;
+    ticks += `<text x="${tx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#94a3b8" font-size="10">${fmtClockVN(ts)}</text>`;
+  }
+
+  return `
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.76rem;color:var(--muted);">
+        <span>Daytime Nap (${fmtClockVN(ns)} → ${fmtClockVN(ne)})</span>
+        <span style="color:var(--cyan);font-weight:600;">${napMin}m • +${creditMin}m Sleep Debt credit (0.8×)</span>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
+        ${defs}
+        <text x="${padL - 8}" y="${padT + 18}" text-anchor="end" fill="#38bdf8" font-size="11">Nap</text>
+        <line x1="${padL}" y1="${padT + 14}" x2="${W - padR}" y2="${padT + 14}" stroke="rgba(255,255,255,0.06)" />
+        <rect class="info-tip-svg" data-tip="${escHtml(tip)}" x="${x.toFixed(1)}" y="${padT + 2}" width="${w.toFixed(1)}" height="24" rx="4" fill="url(#napHatch)" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="4 3" style="cursor:pointer;"><title>${escHtml(tip)}</title></rect>
+        ${ticks}
+      </svg>
+    </div>
+  `;
+}
+
 function defaultSleepInputsForDate(day) {
   if (day.sleep_bedtime && day.sleep_wakeup) {
     return {
@@ -190,7 +261,10 @@ function renderSleepTab(day, history) {
   const ev = evaluateSleep(day);
 
   const recentWithSleep = (history || []).slice(-7).filter(d => (d.sleep_minutes || 0) > 0);
-  const sleepDebtMin = recentWithSleep.reduce((acc, d) => acc + Math.max(0, 450 - (d.sleep_minutes || 0)), 0);
+  const sleepDebtMin = recentWithSleep.reduce(
+    (acc, d) => acc + Math.max(0, 450 - ((d.sleep_minutes || 0) + 0.8 * (d.sleep_nap_minutes || 0))),
+    0
+  );
   const bedtimesRel = recentWithSleep
     .map(d => {
       if (!d.sleep_bedtime) return null;
@@ -289,6 +363,15 @@ function renderSleepTab(day, history) {
   const overrideBadge = day.sleep_is_override
     ? `<span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,0.4);background:rgba(245,158,11,0.12);">Manual Override</span>`
     : '';
+  const napMin = Math.round(day.sleep_nap_minutes || 0);
+  const napStartVal = tsToVnTime(day.sleep_nap_start);
+  const napEndVal = tsToVnTime(day.sleep_nap_end);
+  const napLabel = (day.sleep_nap_start && day.sleep_nap_end)
+    ? `Nap: ${fmtClockVN(day.sleep_nap_start)}–${fmtClockVN(day.sleep_nap_end)} (${napMin}m)`
+    : `Nap: ${napMin}m`;
+  const napBadge = napMin > 0
+    ? `<span class="pill" style="color:var(--cyan);border-color:rgba(56,189,248,0.4);background:rgba(56,189,248,0.12);">${napLabel}</span>`
+    : '';
   const overrideFormHtml = `
     <form id="sleepOverrideForm" style="display:none;margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border-strong);">
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
@@ -299,6 +382,20 @@ function renderSleepTab(day, history) {
         <div class="form-row">
           <label style="font-size:0.74rem;color:var(--muted);">Wake-up (UTC+7)</label>
           <input type="datetime-local" id="ovWakeup" value="${escHtml(defaultInputs.wake)}" required style="padding:6px 8px;font-size:0.8rem;" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px;">
+        <div class="form-row">
+          <label style="font-size:0.74rem;color:var(--muted);">Nap Start (optional)</label>
+          <input type="time" id="ovNapStart" value="${escHtml(napStartVal)}" style="padding:6px 8px;font-size:0.8rem;" />
+        </div>
+        <div class="form-row">
+          <label style="font-size:0.74rem;color:var(--muted);">Nap End (optional)</label>
+          <input type="time" id="ovNapEnd" value="${escHtml(napEndVal)}" style="padding:6px 8px;font-size:0.8rem;" />
+        </div>
+        <div class="form-row">
+          <label style="font-size:0.74rem;color:var(--muted);">Nap (min) ${infoTip('Manual daytime nap (0–180m). Conservatively credited at 0.8× toward Sleep Debt only — never alters nightly Sleep Score, Regularity, or sleep stage charts.')}</label>
+          <input type="number" id="ovNap" min="0" max="180" step="5" value="${napMin}" style="padding:6px 8px;font-size:0.8rem;" />
         </div>
       </div>
       <div style="display:flex;align-items:flex-end;gap:10px;margin-top:10px;flex-wrap:wrap;">
@@ -320,6 +417,7 @@ function renderSleepTab(day, history) {
           <span>Sleep Summary & Regularity ${infoTip('Combines your wearable sleep measurements with a transparent 50/30/20 sleep score and schedule regularity tracking.')}</span>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${overrideBadge}
+            ${napBadge}
             <span class="pill">${day.date}</span>
             <button type="button" id="editSleepBtn" style="padding:4px 10px;font-size:0.74rem;border-radius:8px;">Edit Sleep</button>
           </div>
@@ -336,7 +434,7 @@ function renderSleepTab(day, history) {
             <div class="mini-val" style="color:${efficiency !== null && efficiency >= 85 ? 'var(--green)' : 'var(--amber)'}">${efficiency !== null ? efficiency + '%' : '--'}</div>
           </div>
           <div class="mini-box">
-            <div class="mini-label">7d Sleep Debt ${infoTip('Total hours of sleep you missed over the past 7 nights compared to a 7.5-hour nightly target.')}</div>
+            <div class="mini-label">7d Sleep Debt ${infoTip('Total hours of sleep you missed over the past 7 nights compared to a 7.5-hour nightly target. Manual naps are conservatively credited at 0.8×.')}</div>
             <div class="mini-val" style="color:${sleepDebtMin > 120 ? 'var(--amber)' : 'var(--cyan)'}">${fmtHM(sleepDebtMin)}</div>
           </div>
           <div class="mini-box">
@@ -422,7 +520,9 @@ function renderSleepTab(day, history) {
         <span><i class="sleep-swatch" style="background:#6366f1;"></i>Light ${lightPct}% (${Math.round(day.sleep_light_minutes || 0)}m)</span>
         <span><i class="sleep-swatch" style="background:#38bdf8;"></i>REM ${remPct}% (${Math.round(day.sleep_rem_minutes || 0)}m)</span>
         <span><i class="sleep-swatch" style="background:#f59e0b;"></i>Awake (${Math.round(day.sleep_awake_minutes || 0)}m)</span>
+        ${day.sleep_is_override ? `<span><i class="sleep-swatch" style="background:rgba(148,163,184,0.35);border:1px dashed #94a3b8;"></i>Manual / Unmeasured</span>` : ''}
       </div>
+      ${renderNapTimelineSvg(day)}
     </section>
   `;
 
@@ -433,6 +533,16 @@ function renderSleepTab(day, history) {
       const open = ovForm.style.display === 'none';
       ovForm.style.display = open ? 'block' : 'none';
     });
+    const syncNapMin = () => {
+      const ns = vnDateTimeToTs(day.date, document.getElementById('ovNapStart').value);
+      const ne = vnDateTimeToTs(day.date, document.getElementById('ovNapEnd').value);
+      if (ns && ne && ne > ns) {
+        document.getElementById('ovNap').value = String(Math.round((ne - ns) / 60));
+      }
+    };
+    document.getElementById('ovNapStart')?.addEventListener('change', syncNapMin);
+    document.getElementById('ovNapEnd')?.addEventListener('change', syncNapMin);
+
     ovForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const errEl = document.getElementById('sleepOverrideErr');
@@ -441,6 +551,22 @@ function renderSleepTab(day, history) {
       const bedtimeTs = vnDatetimeLocalToTs(document.getElementById('ovBedtime').value);
       const wakeupTs = vnDatetimeLocalToTs(document.getElementById('ovWakeup').value);
       const awakeMin = Number(document.getElementById('ovAwake').value || 0);
+      const napStartStr = document.getElementById('ovNapStart').value;
+      const napEndStr = document.getElementById('ovNapEnd').value;
+      const napStartTs = napStartStr ? vnDateTimeToTs(day.date, napStartStr) : null;
+      const napEndTs = napEndStr ? vnDateTimeToTs(day.date, napEndStr) : null;
+      let napVal = Number(document.getElementById('ovNap').value || 0);
+      if ((napStartTs && !napEndTs) || (!napStartTs && napEndTs)) {
+        errEl.textContent = 'Please set both Nap Start and Nap End (or leave both empty).';
+        return;
+      }
+      if (napStartTs && napEndTs) {
+        if (napEndTs <= napStartTs) {
+          errEl.textContent = 'Nap End must be after Nap Start.';
+          return;
+        }
+        napVal = Math.round((napEndTs - napStartTs) / 60);
+      }
       if (!bedtimeTs || !wakeupTs || wakeupTs <= bedtimeTs) {
         errEl.textContent = 'Wake-up time must be after bedtime.';
         return;
@@ -455,6 +581,9 @@ function renderSleepTab(day, history) {
             bedtime_ts: bedtimeTs,
             wakeup_ts: wakeupTs,
             awake_minutes: awakeMin,
+            nap_minutes: napVal,
+            nap_start_ts: napStartTs,
+            nap_end_ts: napEndTs,
             notes: '',
           }),
         });
@@ -488,6 +617,7 @@ function renderSleepTab(day, history) {
   const deepHrs = history.map(d => +(d.sleep_deep_minutes / 60).toFixed(2));
   const remHrs = history.map(d => +(d.sleep_rem_minutes / 60).toFixed(2));
   const lightHrs = history.map(d => +(d.sleep_light_minutes / 60).toFixed(2));
+  const napCreditHrs = history.map(d => +(((d.sleep_nap_minutes || 0) * 0.8) / 60).toFixed(2));
 
   if (sleepHistoryChart) sleepHistoryChart.destroy();
   sleepHistoryChart = new Chart(document.getElementById('sleepHistoryChart'), {
@@ -498,6 +628,14 @@ function renderSleepTab(day, history) {
         { label: 'Deep (h)', data: deepHrs, backgroundColor: '#a855f7', borderRadius: 3 },
         { label: 'REM (h)', data: remHrs, backgroundColor: '#38bdf8', borderRadius: 3 },
         { label: 'Light (h)', data: lightHrs, backgroundColor: '#6366f1', borderRadius: 3 },
+        {
+          label: 'Nap 0.8× (h)',
+          data: napCreditHrs,
+          backgroundColor: 'rgba(56, 189, 248, 0.35)',
+          borderColor: '#38bdf8',
+          borderWidth: 1,
+          borderRadius: 3,
+        },
         {
           label: '7h Target',
           type: 'line',
