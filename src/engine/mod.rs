@@ -2,8 +2,9 @@ pub mod strength;
 
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, DeduplicatedHrStream, EnergyPayload, HrSample, HrZonesMinutes,
-    Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, SleepRegularity,
-    SleepScoreBreakdown, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
+    Kilocalories, LocalDate, RawRecord, ReadinessStatus, RestingHrSource, Sex, SleepOverride,
+    SleepRegularity, SleepScoreBreakdown, SleepSegment, StepTier, StrainLevel, StrainMethod,
+    UserProfile,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -736,6 +737,7 @@ pub fn recompute_all_days(
             sleep_segments: bucket.sleep_segments,
             sleep_regularity,
             sleep_score,
+            sleep_is_override: false,
             spo2_avg,
             spo2_min,
             stress_avg,
@@ -886,6 +888,53 @@ pub fn compute_sleep_score(
         consistency_pts,
         continuity_pts,
     })
+}
+
+pub fn apply_sleep_overrides(summaries: &mut [DailySummary], overrides: &[SleepOverride]) {
+    if overrides.is_empty() {
+        return;
+    }
+    let by_date: HashMap<&str, &SleepOverride> =
+        overrides.iter().map(|ov| (ov.date.as_str(), ov)).collect();
+
+    let mut changed = false;
+    for s in summaries.iter_mut() {
+        if let Some(ov) = by_date.get(s.date.as_str()) {
+            s.sleep_bedtime = Some(ov.bedtime_ts);
+            s.sleep_wakeup = Some(ov.wakeup_ts);
+            s.sleep_awake_minutes = ov.awake_minutes;
+            s.sleep_minutes =
+                (((ov.wakeup_ts - ov.bedtime_ts) as f64 / 60.0) - ov.awake_minutes).max(0.0);
+            s.sleep_is_override = true;
+            changed = true;
+        }
+    }
+
+    if !changed {
+        return;
+    }
+
+    let mut prior_summaries: BTreeMap<LocalDate, DailySummary> = BTreeMap::new();
+    for s in summaries.iter_mut() {
+        if let Ok(date) = LocalDate::parse(&s.date) {
+            let regularity = compute_sleep_regularity(
+                date,
+                &prior_summaries,
+                s.sleep_minutes,
+                s.sleep_bedtime,
+                s.sleep_wakeup,
+            );
+            let score = compute_sleep_score(
+                s.sleep_minutes,
+                regularity.as_ref().and_then(|r| r.bedtime_delta_min),
+                s.sleep_awake_count,
+                s.sleep_awake_minutes,
+            );
+            s.sleep_regularity = regularity;
+            s.sleep_score = score;
+            prior_summaries.insert(date, s.clone());
+        }
+    }
 }
 
 fn evaluate_readiness(

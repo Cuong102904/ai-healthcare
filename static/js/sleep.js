@@ -136,6 +136,44 @@ function rangeBarHtml(val, min, max, normLow, normHigh, status) {
   `;
 }
 
+function tsToVnDatetimeLocal(unixSec) {
+  if (!unixSec) return '';
+  const d = new Date((unixSec + 7 * 3600) * 1000);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(d.getUTCDate()).padStart(2, '0');
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${mo}-${da}T${hh}:${mm}`;
+}
+
+function vnDatetimeLocalToTs(val) {
+  if (!val || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(val)) return null;
+  const [datePart, timePart] = val.split('T');
+  const [y, mo, da] = datePart.split('-').map(Number);
+  const [hh, mm] = timePart.split(':').map(Number);
+  const utcMs = Date.UTC(y, mo - 1, da, hh, mm, 0) - 7 * 3600 * 1000;
+  return Math.floor(utcMs / 1000);
+}
+
+function defaultSleepInputsForDate(day) {
+  if (day.sleep_bedtime && day.sleep_wakeup) {
+    return {
+      bed: tsToVnDatetimeLocal(day.sleep_bedtime),
+      wake: tsToVnDatetimeLocal(day.sleep_wakeup),
+    };
+  }
+  const [y, mo, da] = day.date.split('-').map(Number);
+  const prev = new Date(Date.UTC(y, mo - 1, da - 1));
+  const py = prev.getUTCFullYear();
+  const pmo = String(prev.getUTCMonth() + 1).padStart(2, '0');
+  const pda = String(prev.getUTCDate()).padStart(2, '0');
+  return {
+    bed: `${py}-${pmo}-${pda}T23:00`,
+    wake: `${day.date}T07:00`,
+  };
+}
+
 function renderSleepTab(day, history) {
   const root = document.getElementById('sleepRoot');
   if (!day) {
@@ -247,13 +285,46 @@ function renderSleepTab(day, history) {
     </div>
   ` : '';
 
+  const defaultInputs = defaultSleepInputsForDate(day);
+  const overrideBadge = day.sleep_is_override
+    ? `<span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,0.4);background:rgba(245,158,11,0.12);">Manual Override</span>`
+    : '';
+  const overrideFormHtml = `
+    <form id="sleepOverrideForm" style="display:none;margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border-strong);">
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+        <div class="form-row">
+          <label style="font-size:0.74rem;color:var(--muted);">Bedtime (UTC+7)</label>
+          <input type="datetime-local" id="ovBedtime" value="${escHtml(defaultInputs.bed)}" required style="padding:6px 8px;font-size:0.8rem;" />
+        </div>
+        <div class="form-row">
+          <label style="font-size:0.74rem;color:var(--muted);">Wake-up (UTC+7)</label>
+          <input type="datetime-local" id="ovWakeup" value="${escHtml(defaultInputs.wake)}" required style="padding:6px 8px;font-size:0.8rem;" />
+        </div>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:10px;margin-top:10px;flex-wrap:wrap;">
+        <div class="form-row" style="width:110px;">
+          <label style="font-size:0.74rem;color:var(--muted);">Awake (min)</label>
+          <input type="number" id="ovAwake" min="0" max="300" step="1" value="${Math.round(day.sleep_awake_minutes || 0)}" style="padding:6px 8px;font-size:0.8rem;" />
+        </div>
+        <button type="submit" class="primary" id="saveSleepOverrideBtn" style="padding:7px 12px;font-size:0.8rem;">Save Override</button>
+        ${day.sleep_is_override ? `<button type="button" id="resetSleepOverrideBtn" style="padding:7px 12px;font-size:0.8rem;color:var(--amber);border-color:rgba(245,158,11,0.4);">Reset to Watch Data</button>` : ''}
+      </div>
+      <div id="sleepOverrideErr" style="font-size:0.76rem;color:var(--red);margin-top:8px;"></div>
+    </form>
+  `;
+
   const evalSection = ev ? `
     <section class="sleep-eval-grid">
       <div class="card">
         <div class="card-kicker">
           <span>Sleep Summary & Regularity ${infoTip('Combines your wearable sleep measurements with a transparent 50/30/20 sleep score and schedule regularity tracking.')}</span>
-          <span class="pill">${day.date}</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${overrideBadge}
+            <span class="pill">${day.date}</span>
+            <button type="button" id="editSleepBtn" style="padding:4px 10px;font-size:0.74rem;border-radius:8px;">Edit Sleep</button>
+          </div>
         </div>
+        ${overrideFormHtml}
         ${sleepScoreBlock}
         <div class="mini-stats" style="margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr));">
           <div class="mini-box">
@@ -323,7 +394,20 @@ function renderSleepTab(day, history) {
         </div>
       </div>
     </section>
-  ` : '';
+  ` : `
+    <section class="card">
+      <div class="card-kicker">
+        <span>Sleep Summary & Regularity</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          ${overrideBadge}
+          <span class="pill">${day.date}</span>
+          <button type="button" id="editSleepBtn" style="padding:4px 10px;font-size:0.74rem;border-radius:8px;">Edit Sleep</button>
+        </div>
+      </div>
+      <div style="color:var(--muted);font-size:0.85rem;">No sleep recorded by watch for ${day.date}. Use Edit Sleep to log a manual override.</div>
+      ${overrideFormHtml}
+    </section>
+  `;
 
   root.innerHTML = `
     ${evalSection}
@@ -341,6 +425,64 @@ function renderSleepTab(day, history) {
       </div>
     </section>
   `;
+
+  const editBtn = document.getElementById('editSleepBtn');
+  const ovForm = document.getElementById('sleepOverrideForm');
+  if (editBtn && ovForm) {
+    editBtn.addEventListener('click', () => {
+      const open = ovForm.style.display === 'none';
+      ovForm.style.display = open ? 'block' : 'none';
+    });
+    ovForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('sleepOverrideErr');
+      const saveBtn = document.getElementById('saveSleepOverrideBtn');
+      errEl.textContent = '';
+      const bedtimeTs = vnDatetimeLocalToTs(document.getElementById('ovBedtime').value);
+      const wakeupTs = vnDatetimeLocalToTs(document.getElementById('ovWakeup').value);
+      const awakeMin = Number(document.getElementById('ovAwake').value || 0);
+      if (!bedtimeTs || !wakeupTs || wakeupTs <= bedtimeTs) {
+        errEl.textContent = 'Wake-up time must be after bedtime.';
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        const res = await fetch('/api/sleep/overrides', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            date: day.date,
+            bedtime_ts: bedtimeTs,
+            wakeup_ts: wakeupTs,
+            awake_minutes: awakeMin,
+            notes: '',
+          }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          errEl.textContent = body.error || 'Failed to save override.';
+          return;
+        }
+        await loadDashboard(day.date);
+      } catch (err) {
+        errEl.textContent = String(err);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+  const resetBtn = document.getElementById('resetSleepOverrideBtn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', async () => {
+      resetBtn.disabled = true;
+      try {
+        await fetch(`/api/sleep/overrides/${encodeURIComponent(day.date)}`, { method: 'DELETE' });
+        await loadDashboard(day.date);
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+  }
 
   const labels = history.map(d => d.date.slice(5));
   const deepHrs = history.map(d => +(d.sleep_deep_minutes / 60).toFixed(2));

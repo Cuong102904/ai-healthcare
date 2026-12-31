@@ -217,6 +217,7 @@ async function loadDashboard(date = '') {
     ? data.available_dates.map(d => `<option value="${d}">${d}</option>`).join('')
     : '<option value="">No dates</option>';
   if (data.selected) select.value = data.selected.date;
+  syncDateCalendar(data.available_dates || [], data.selected ? data.selected.date : '');
 
   latestDaySummary = data.selected;
   window.__lastDash = data;
@@ -418,13 +419,139 @@ async function runSync(days, triggerBtn) {
   }
 }
 
-document.getElementById('dateSelect').addEventListener('change', e => {
-  const val = e.target.value;
-  if (val) {
-    workoutAnchorDate = new Date(val + 'T12:00:00');
-    if (inbodyLoaded) renderWorkoutsList();
-  }
+let calAvailableDates = [];
+let calAvailableSet = new Set();
+let calSelectedDate = '';
+let calViewYear = new Date().getFullYear();
+let calViewMonth = new Date().getMonth();
+
+function selectDashboardDate(val) {
+  if (!val) return;
+  const select = document.getElementById('dateSelect');
+  if (select) select.value = val;
+  workoutAnchorDate = new Date(val + 'T12:00:00');
+  if (inbodyLoaded) renderWorkoutsList();
+  closeDateCalendar();
   loadDashboard(val);
+}
+
+function closeDateCalendar() {
+  const pop = document.getElementById('dateCalPopover');
+  const trig = document.getElementById('dateCalTrigger');
+  if (pop) pop.classList.remove('open');
+  if (trig) trig.setAttribute('aria-expanded', 'false');
+}
+
+function syncDateCalendar(dates, selected) {
+  calAvailableDates = dates.slice();
+  calAvailableSet = new Set(dates);
+  calSelectedDate = selected || dates[0] || '';
+  const lbl = document.getElementById('dateCalLabel');
+  if (lbl) lbl.textContent = calSelectedDate || 'No dates';
+  if (calSelectedDate) {
+    const parts = calSelectedDate.split('-').map(Number);
+    if (parts.length === 3 && parts[0] && parts[1]) {
+      calViewYear = parts[0];
+      calViewMonth = parts[1] - 1;
+    }
+  }
+  const idx = calAvailableDates.indexOf(calSelectedDate);
+  const prevBtn = document.getElementById('datePrevBtn');
+  const nextBtn = document.getElementById('dateNextBtn');
+  if (prevBtn) prevBtn.disabled = idx < 0 || idx >= calAvailableDates.length - 1;
+  if (nextBtn) nextBtn.disabled = idx <= 0;
+  renderDateCalendar();
+}
+
+function renderDateCalendar() {
+  const grid = document.getElementById('calDaysGrid');
+  const monthSel = document.getElementById('calMonthSelect');
+  const yearSel = document.getElementById('calYearSelect');
+  if (!grid || !monthSel || !yearSel) return;
+
+  let minYear = calViewYear;
+  let maxYear = calViewYear;
+  for (const d of calAvailableDates) {
+    const y = Number(d.slice(0, 4));
+    if (y) {
+      if (y < minYear) minYear = y;
+      if (y > maxYear) maxYear = y;
+    }
+  }
+  const startYear = Math.min(minYear - 1, calViewYear);
+  const endYear = Math.max(maxYear + 1, calViewYear);
+  const yearOptions = [];
+  for (let y = startYear; y <= endYear; y++) {
+    yearOptions.push(`<option value="${y}">${y}</option>`);
+  }
+  yearSel.innerHTML = yearOptions.join('');
+  monthSel.value = String(calViewMonth);
+  yearSel.value = String(calViewYear);
+
+  const first = new Date(calViewYear, calViewMonth, 1);
+  const startDow = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(calViewYear, calViewMonth + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < startDow; i++) cells.push('<div class="date-cal-day empty"></div>');
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${calViewYear}-${String(calViewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const has = calAvailableSet.has(iso);
+    const active = iso === calSelectedDate;
+    cells.push(
+      `<button type="button" class="date-cal-day ${has ? 'has-data' : ''} ${active ? 'active' : ''}" ${has ? `data-iso="${iso}"` : 'disabled'}><span>${day}</span>${has ? '<span class="date-cal-dot"></span>' : ''}</button>`
+    );
+  }
+  grid.innerHTML = cells.join('');
+  grid.querySelectorAll('button[data-iso]').forEach(btn => {
+    btn.addEventListener('click', () => selectDashboardDate(btn.getAttribute('data-iso')));
+  });
+}
+
+document.getElementById('dateSelect').addEventListener('change', e => selectDashboardDate(e.target.value));
+document.getElementById('dateCalTrigger')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById('dateCalPopover');
+  const trig = document.getElementById('dateCalTrigger');
+  const willOpen = !pop.classList.contains('open');
+  pop.classList.toggle('open', willOpen);
+  trig.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) renderDateCalendar();
+});
+document.getElementById('datePrevBtn')?.addEventListener('click', () => {
+  const idx = calAvailableDates.indexOf(calSelectedDate);
+  if (idx >= 0 && idx + 1 < calAvailableDates.length) selectDashboardDate(calAvailableDates[idx + 1]);
+});
+document.getElementById('dateNextBtn')?.addEventListener('click', () => {
+  const idx = calAvailableDates.indexOf(calSelectedDate);
+  if (idx > 0) selectDashboardDate(calAvailableDates[idx - 1]);
+});
+document.getElementById('calMonthPrev')?.addEventListener('click', () => {
+  calViewMonth -= 1;
+  if (calViewMonth < 0) { calViewMonth = 11; calViewYear -= 1; }
+  renderDateCalendar();
+});
+document.getElementById('calMonthNext')?.addEventListener('click', () => {
+  calViewMonth += 1;
+  if (calViewMonth > 11) { calViewMonth = 0; calViewYear += 1; }
+  renderDateCalendar();
+});
+document.getElementById('calMonthSelect')?.addEventListener('change', (e) => {
+  calViewMonth = Number(e.target.value);
+  renderDateCalendar();
+});
+document.getElementById('calYearSelect')?.addEventListener('change', (e) => {
+  calViewYear = Number(e.target.value);
+  renderDateCalendar();
+});
+document.getElementById('calLatestBtn')?.addEventListener('click', () => {
+  if (calAvailableDates.length) selectDashboardDate(calAvailableDates[0]);
+});
+document.addEventListener('click', (e) => {
+  const wrap = document.getElementById('dateCalWrap');
+  if (wrap && !wrap.contains(e.target)) closeDateCalendar();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDateCalendar();
 });
 document.getElementById('syncTodayBtn').addEventListener('click', e => runSync(1, e.currentTarget));
 document.getElementById('syncBtn').addEventListener('click', e => runSync(30, e.currentTarget));

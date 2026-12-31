@@ -278,6 +278,8 @@ pub struct DailySummary {
     pub sleep_regularity: Option<SleepRegularity>,
     #[serde(default)]
     pub sleep_score: Option<SleepScoreBreakdown>,
+    #[serde(default)]
+    pub sleep_is_override: bool,
     pub spo2_avg: Option<f64>,
     pub spo2_min: Option<f64>,
     pub stress_avg: Option<f64>,
@@ -319,6 +321,39 @@ pub struct SleepScoreBreakdown {
     pub duration_pts: u32,
     pub consistency_pts: u32,
     pub continuity_pts: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SleepOverride {
+    pub date: String,
+    pub bedtime_ts: i64,
+    pub wakeup_ts: i64,
+    #[serde(default)]
+    pub awake_minutes: f64,
+    #[serde(default)]
+    pub notes: String,
+}
+
+impl SleepOverride {
+    pub fn validate(&self) -> Result<(), String> {
+        if NaiveDate::parse_from_str(&self.date, "%Y-%m-%d").is_err() {
+            return Err("date must be YYYY-MM-DD".to_string());
+        }
+        if self.wakeup_ts <= self.bedtime_ts {
+            return Err("wakeup_ts must be after bedtime_ts".to_string());
+        }
+        let span_min = (self.wakeup_ts - self.bedtime_ts) as f64 / 60.0;
+        if !(60.0..=1080.0).contains(&span_min) {
+            return Err("sleep span must be between 60 and 1080 minutes".to_string());
+        }
+        if !self.awake_minutes.is_finite() || !(0.0..=300.0).contains(&self.awake_minutes) {
+            return Err("awake_minutes must be between 0 and 300".to_string());
+        }
+        if self.notes.len() > 300 {
+            return Err("notes must be 300 characters or fewer".to_string());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
