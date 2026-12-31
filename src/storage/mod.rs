@@ -1,3 +1,5 @@
+mod labs;
+
 use crate::domain::exercise_catalog::builtin_exercises;
 use crate::domain::strength::{
     Equipment, Exercise, LoadBasis, MovementPattern, MuscleGroup, SetType, StrengthSession,
@@ -198,6 +200,29 @@ impl Database {
             "ALTER TABLE sleep_overrides ADD COLUMN IF NOT EXISTS nap_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0",
             "ALTER TABLE sleep_overrides ADD COLUMN IF NOT EXISTS nap_start_ts BIGINT",
             "ALTER TABLE sleep_overrides ADD COLUMN IF NOT EXISTS nap_end_ts BIGINT",
+            "CREATE TABLE IF NOT EXISTS lab_observations (
+                id TEXT PRIMARY KEY,
+                biomarker TEXT NOT NULL,
+                value_si DOUBLE PRECISION NOT NULL,
+                unit_entered TEXT NOT NULL,
+                ref_low_si DOUBLE PRECISION,
+                ref_high_si DOUBLE PRECISION,
+                collected_at TEXT NOT NULL,
+                fasting BOOLEAN,
+                draw_period TEXT NOT NULL DEFAULT 'unknown',
+                supplements_snapshot_json TEXT NOT NULL DEFAULT '[]',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )",
+            "CREATE INDEX IF NOT EXISTS idx_lab_observations_biomarker_date
+                ON lab_observations(biomarker, collected_at DESC)",
+            "CREATE TABLE IF NOT EXISTS user_supplements (
+                code TEXT PRIMARY KEY,
+                is_active BOOLEAN NOT NULL DEFAULT FALSE,
+                daily_dose DOUBLE PRECISION,
+                started_at TEXT,
+                updated_at TEXT NOT NULL
+            )",
         ] {
             sqlx::query(ddl).execute(&self.pool).await?;
         }

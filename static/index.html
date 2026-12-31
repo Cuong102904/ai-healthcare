@@ -135,9 +135,11 @@
       <button type="button" class="tab-btn" id="tabBtnSleep" role="tab" aria-selected="false" aria-controls="sleepTab" data-tab="sleep">Sleep</button>
       <button type="button" class="tab-btn" id="tabBtnStrength" role="tab" aria-selected="false" aria-controls="strengthTab" data-tab="strength">Strength</button>
       <button type="button" class="tab-btn" id="tabBtnInbody" role="tab" aria-selected="false" aria-controls="inbodyTab" data-tab="inbody">InBody &amp; Training</button>
+      <button type="button" class="tab-btn" id="tabBtnLabs" role="tab" aria-selected="false" aria-controls="labsTab" data-tab="labs">Blood Labs</button>
     </nav>
 
     <div id="overviewTab">
+      <div id="overviewLabsBanner"></div>
       <main id="appRoot"></main>
 
       <section class="charts-grid" id="chartsSection">
@@ -614,11 +616,22 @@
     <div id="inbodyDetailBody"></div>
   </dialog>
 
+  <div id="labsTab" style="display:none;max-width:1180px;margin:0 auto;padding:0 16px 40px;"></div>
+
+  <dialog id="labEntryDialog" style="width:min(760px, 94vw);max-height:88vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+      <h3 id="labEntryDialogTitle" style="margin:0;">Log Lab Visit</h3>
+      <button type="button" id="closeLabEntryDialog" aria-label="Close">Close</button>
+    </div>
+    <div id="labEntryDialogBody"></div>
+  </dialog>
+
   <script src="/static/js/core.js"></script>
   <script src="/static/js/overview.js"></script>
   <script src="/static/js/sleep.js"></script>
   <script src="/static/js/inbody.js"></script>
   <script src="/static/js/muscle-map.js"></script>
   <script src="/static/js/strength.js"></script>
+  <script src="/static/js/labs.js"></script>
 </body>
 </html>

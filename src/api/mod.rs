@@ -1,4 +1,5 @@
 mod inbody;
+mod labs;
 mod strength;
 mod xiaomi;
 
@@ -113,6 +114,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/inbody/ocr",
             post(inbody::ocr_inbody).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+        )
+        .route("/api/labs", get(labs::get_labs_dashboard))
+        .route(
+            "/api/labs/observations",
+            get(labs::list_lab_observations_api).post(labs::create_lab_observations_api),
+        )
+        .route(
+            "/api/labs/observations/{id}",
+            delete(labs::delete_lab_observation_api),
+        )
+        .route(
+            "/api/supplements",
+            get(labs::list_supplements_api).put(labs::upsert_supplement_api),
         )
         .with_state(state)
 }

@@ -1,3 +1,4 @@
+pub mod labs;
 pub mod strength;
 
 use crate::domain::types::{

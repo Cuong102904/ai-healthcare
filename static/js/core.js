@@ -181,7 +181,7 @@ function fmtStepTier(tier) {
   return String(tier).replace(/([a-z])([A-Z])/g, '$1 $2');
 }
 
-const VALID_TABS = ['overview', 'sleep', 'strength', 'inbody'];
+const VALID_TABS = ['overview', 'sleep', 'strength', 'inbody', 'labs'];
 let activeMainTab = 'overview';
 let inbodyLoaded = false;
 let strengthLoaded = false;
@@ -203,6 +203,8 @@ function switchTab(tab, updateHash = true) {
   document.getElementById('sleepTab').style.display = tab === 'sleep' ? 'block' : 'none';
   document.getElementById('strengthTab').style.display = tab === 'strength' ? 'block' : 'none';
   document.getElementById('inbodyTab').style.display = tab === 'inbody' ? 'block' : 'none';
+  const labsTabEl = document.getElementById('labsTab');
+  if (labsTabEl) labsTabEl.style.display = tab === 'labs' ? 'block' : 'none';
   if (updateHash && window.location.hash !== '#' + tab) {
     history.replaceState(null, '', '#' + tab);
   }
@@ -214,6 +216,9 @@ function switchTab(tab, updateHash = true) {
   }
   if (tab === 'strength') {
     ensureStrengthLoaded();
+  }
+  if (tab === 'labs' && typeof ensureLabsLoaded === 'function') {
+    ensureLabsLoaded();
   }
   if (tab === 'inbody') {
     if (!inbodyLoaded) {
