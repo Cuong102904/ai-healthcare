@@ -6,7 +6,7 @@ pub use inbody::InBodyOcrRequest;
 pub use xiaomi::{Verify2faRequest, XiaomiLoginRequest, XiaomiStatusResponse};
 
 use crate::domain::strength::VolumeZone;
-use crate::domain::types::{DailySummary, UserProfile};
+use crate::domain::types::{DailySummary, SleepOverride, UserProfile};
 use crate::storage::Database;
 use crate::xiaomi::auth::PendingTwoFactor;
 use crate::xiaomi::sync::recompute_and_store;
@@ -77,6 +77,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/xiaomi/logout", post(xiaomi::xiaomi_logout))
         .route("/api/sync", post(xiaomi::trigger_sync))
         .route("/api/dashboard", get(get_dashboard))
+        .route(
+            "/api/sleep/overrides",
+            get(list_sleep_overrides).post(save_sleep_override),
+        )
+        .route("/api/sleep/overrides/{date}", delete(delete_sleep_override))
         .route("/api/checkins", get(list_checkins).post(save_checkin))
         .route("/api/workouts", get(list_workouts))
         .route(
@@ -447,6 +452,81 @@ async fn list_checkins(
         )
             .into_response(),
     }
+}
+
+async fn list_sleep_overrides(State(state): State<AppState>) -> impl IntoResponse {
+    match state.db.list_sleep_overrides().await {
+        Ok(overrides) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "overrides": overrides })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn save_sleep_override(
+    State(state): State<AppState>,
+    Json(ov): Json<SleepOverride>,
+) -> impl IntoResponse {
+    if let Err(msg) = ov.validate() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response();
+    }
+    if let Err(e) = state.db.upsert_sleep_override(&ov).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response();
+    }
+    if let Err(e) = recompute_and_store(&state.db).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response();
+    }
+    (StatusCode::OK, Json(serde_json::json!({ "saved": ov }))).into_response()
+}
+
+async fn delete_sleep_override(
+    State(state): State<AppState>,
+    Path(date): Path<String>,
+) -> impl IntoResponse {
+    if NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "date must be YYYY-MM-DD" })),
+        )
+            .into_response();
+    }
+    if let Err(e) = state.db.delete_sleep_override(&date).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response();
+    }
+    if let Err(e) = recompute_and_store(&state.db).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "deleted": true, "date": date })),
+    )
+        .into_response()
 }
 
 async fn save_checkin(

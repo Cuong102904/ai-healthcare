@@ -575,6 +575,7 @@ fn sleep_regularity_handles_midnight_wraparound_and_sd() {
         sleep_segments: vec![],
         sleep_regularity: None,
         sleep_score: None,
+        sleep_is_override: false,
         spo2_avg: None,
         spo2_min: None,
         stress_avg: None,
@@ -933,6 +934,7 @@ fn mock_daily_summary(
             consistency_pts: 25,
             continuity_pts: 20,
         }),
+        sleep_is_override: false,
         spo2_avg: Some(98.0),
         spo2_min: Some(95.0),
         stress_avg: Some(30.0),
@@ -1122,4 +1124,61 @@ fn personalized_recovery_modifier_handles_sleep_debt_surplus_and_inbody_guardrai
         chest_deload
             .is_some_and(|c| c.action == VolumeAction::Deload && c.zone == VolumeZone::AboveMrv)
     );
+}
+
+#[test]
+fn sleep_override_recomputes_duration_and_score() {
+    use ai_healthcare::domain::types::SleepOverride;
+    use ai_healthcare::engine::apply_sleep_overrides;
+
+    let records = vec![RawRecord {
+        id: "mi:sleep:short".to_string(),
+        record_type: "mi_sleep".to_string(),
+        start_time: "2026-12-26T22:00:00Z".to_string(),
+        end_time: None,
+        app_origin: "xiaomi_cloud:band".to_string(),
+        payload_json: r#"{"duration":240,"sleep_deep_duration":60,"sleep_light_duration":130,"sleep_rem_duration":50}"#.to_string(),
+    }];
+    let profile = UserProfile::default();
+    let today = LocalDate::parse("2026-12-27").unwrap_or_else(|_| LocalDate::today_vietnam());
+    let mut summaries = recompute_all_days(&records, &profile, today);
+    assert_eq!(summaries.len(), 1);
+    assert!((summaries[0].sleep_minutes - 240.0).abs() < 1e-6);
+    assert!(!summaries[0].sleep_is_override);
+    let before_score = summaries[0]
+        .sleep_score
+        .as_ref()
+        .map(|s| s.total)
+        .unwrap_or(0);
+
+    // 2026-12-26 23:30 VN (UTC+7) = 2026-12-26 16:30 UTC
+    // 2026-12-27 07:30 VN (UTC+7) = 2026-12-27 00:30 UTC (480 min)
+    let bedtime_ts = Utc
+        .with_ymd_and_hms(2026, 12, 26, 16, 30, 0)
+        .single()
+        .map(|dt| dt.timestamp())
+        .unwrap_or(0);
+    let wakeup_ts = Utc
+        .with_ymd_and_hms(2026, 12, 27, 0, 30, 0)
+        .single()
+        .map(|dt| dt.timestamp())
+        .unwrap_or(0);
+    let ov = SleepOverride {
+        date: summaries[0].date.clone(),
+        bedtime_ts,
+        wakeup_ts,
+        awake_minutes: 0.0,
+        notes: "Watch battery died".to_string(),
+    };
+    assert!(ov.validate().is_ok());
+
+    apply_sleep_overrides(&mut summaries, &[ov]);
+    assert!((summaries[0].sleep_minutes - 480.0).abs() < 1e-6);
+    assert!(summaries[0].sleep_is_override);
+    let after_score = summaries[0]
+        .sleep_score
+        .as_ref()
+        .map(|s| s.total)
+        .unwrap_or(0);
+    assert!(after_score > before_score);
 }

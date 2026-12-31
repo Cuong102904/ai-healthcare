@@ -5,7 +5,8 @@ use crate::domain::strength::{
 };
 use crate::domain::types::{
     ConfidenceLevel, DailySummary, HrZonesMinutes, InBodyScan, RawRecord, ReadinessStatus,
-    RestingHrSource, Sex, SleepSegment, StepTier, StrainLevel, StrainMethod, UserProfile,
+    RestingHrSource, Sex, SleepOverride, SleepSegment, StepTier, StrainLevel, StrainMethod,
+    UserProfile,
 };
 use crate::xiaomi::auth::XiaomiSession;
 use chrono::Utc;
@@ -181,6 +182,14 @@ impl Database {
                 energy_intake_kcal DOUBLE PRECISION CHECK (energy_intake_kcal >= 0),
                 diet_status TEXT CHECK (diet_status IN ('deficit', 'maintenance', 'surplus')),
                 hrv_rmssd DOUBLE PRECISION CHECK (hrv_rmssd > 0),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )",
+            "CREATE TABLE IF NOT EXISTS sleep_overrides (
+                date DATE PRIMARY KEY,
+                bedtime_ts BIGINT NOT NULL,
+                wakeup_ts BIGINT NOT NULL,
+                awake_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                notes TEXT NOT NULL DEFAULT '',
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )",
         ] {
@@ -425,6 +434,7 @@ impl Database {
             "segments": summary.sleep_segments,
             "regularity": summary.sleep_regularity,
             "score": summary.sleep_score,
+            "is_override": summary.sleep_is_override,
         });
         let strength_detail = serde_json::json!({
             "muscular_load": summary.muscular_load,
@@ -588,6 +598,10 @@ impl Database {
                 .get("score")
                 .cloned()
                 .and_then(|v| serde_json::from_value(v).ok());
+            let sleep_is_override = sleep_detail
+                .get("is_override")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
 
             let strain_level_val = serde_json::from_str::<StrainLevel>(&strain_level)?;
             let strength_detail_json: String = r.get("strength_detail_json");
@@ -648,6 +662,7 @@ impl Database {
                 sleep_segments,
                 sleep_regularity,
                 sleep_score,
+                sleep_is_override,
                 spo2_avg: r.get("spo2_avg"),
                 spo2_min: r.get("spo2_min"),
                 stress_avg: r.get("stress_avg"),
@@ -669,6 +684,55 @@ impl Database {
             });
         }
         Ok(summaries)
+    }
+
+    pub async fn upsert_sleep_override(&self, ov: &SleepOverride) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO sleep_overrides (date, bedtime_ts, wakeup_ts, awake_minutes, notes, updated_at)
+             VALUES ($1::DATE, $2, $3, $4, $5, NOW())
+             ON CONFLICT (date) DO UPDATE SET
+                bedtime_ts = EXCLUDED.bedtime_ts,
+                wakeup_ts = EXCLUDED.wakeup_ts,
+                awake_minutes = EXCLUDED.awake_minutes,
+                notes = EXCLUDED.notes,
+                updated_at = NOW()",
+        )
+        .bind(&ov.date)
+        .bind(ov.bedtime_ts)
+        .bind(ov.wakeup_ts)
+        .bind(ov.awake_minutes)
+        .bind(&ov.notes)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete_sleep_override(&self, date: &str) -> Result<bool, StorageError> {
+        let res = sqlx::query("DELETE FROM sleep_overrides WHERE date = $1::DATE")
+            .bind(date)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn list_sleep_overrides(&self) -> Result<Vec<SleepOverride>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT TO_CHAR(date, 'YYYY-MM-DD') AS date, bedtime_ts, wakeup_ts, awake_minutes, notes
+             FROM sleep_overrides ORDER BY date ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| SleepOverride {
+                date: r.get("date"),
+                bedtime_ts: r.get("bedtime_ts"),
+                wakeup_ts: r.get("wakeup_ts"),
+                awake_minutes: r.get("awake_minutes"),
+                notes: r.get("notes"),
+            })
+            .collect())
     }
 
     pub async fn upsert_inbody_scan(&self, scan: &InBodyScan) -> Result<(), StorageError> {

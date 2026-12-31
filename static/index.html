@@ -89,7 +89,39 @@
         </div>
       </div>
       <div class="controls">
-        <select id="dateSelect" aria-label="Select date"></select>
+        <div class="date-cal-wrap" id="dateCalWrap">
+          <select id="dateSelect" aria-label="Select date" style="display:none;"></select>
+          <div class="date-cal-bar">
+            <button type="button" class="date-cal-step" id="datePrevBtn" title="Previous day" aria-label="Previous day">&#9664;</button>
+            <button type="button" class="date-cal-trigger" id="dateCalTrigger" aria-haspopup="dialog" aria-expanded="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.75;flex-shrink:0;"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span id="dateCalLabel" class="mono">--</span>
+            </button>
+            <button type="button" class="date-cal-step" id="dateNextBtn" title="Next day" aria-label="Next day">&#9654;</button>
+          </div>
+          <div class="date-cal-popover" id="dateCalPopover" role="dialog" aria-label="Calendar date picker">
+            <div class="date-cal-head">
+              <button type="button" class="date-cal-nav" id="calMonthPrev" aria-label="Previous month">&#9664;</button>
+              <div class="date-cal-selects">
+                <select id="calMonthSelect" class="date-cal-select" aria-label="Select month">
+                  <option value="0">Jan</option><option value="1">Feb</option><option value="2">Mar</option>
+                  <option value="3">Apr</option><option value="4">May</option><option value="5">Jun</option>
+                  <option value="6">Jul</option><option value="7">Aug</option><option value="8">Sep</option>
+                  <option value="9">Oct</option><option value="10">Nov</option><option value="11">Dec</option>
+                </select>
+                <select id="calYearSelect" class="date-cal-select" aria-label="Select year"></select>
+              </div>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <button type="button" class="date-cal-latest" id="calLatestBtn">Latest</button>
+                <button type="button" class="date-cal-nav" id="calMonthNext" aria-label="Next month">&#9654;</button>
+              </div>
+            </div>
+            <div class="date-cal-dow">
+              <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+            </div>
+            <div class="date-cal-grid" id="calDaysGrid"></div>
+          </div>
+        </div>
         <button id="xiaomiBtn">Connect Xiaomi</button>
         <button class="primary" id="syncTodayBtn">Sync Today</button>
         <button id="syncBtn">Sync 30d</button>

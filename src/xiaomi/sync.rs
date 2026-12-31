@@ -334,6 +334,8 @@ pub async fn recompute_and_store(db: &Database) -> Result<usize, StorageError> {
         profile.weight_kg,
     );
     crate::engine::apply_strength_loads_to_summaries(&mut summaries, &daily_strength);
+    let sleep_overrides = db.list_sleep_overrides().await?;
+    crate::engine::apply_sleep_overrides(&mut summaries, &sleep_overrides);
     for s in &summaries {
         db.upsert_daily_summary(s).await?;
     }

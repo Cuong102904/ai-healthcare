@@ -5,10 +5,24 @@ Uses clean table anchors + ruler filtering + mathematical cross-checks.
 import json
 import re
 import sys
+import cv2
+import numpy as np
 from rapidocr_onnxruntime import RapidOCR
 
 FLOAT_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 DEC_RE = re.compile(r"[-+]?\d+\.\d+")
+
+# Canonical InBody 570 sheet anchor coordinates in [0..1, 0..1] space.
+CANONICAL_ANCHORS = [
+    ("testdate", (0.559, 0.098)),
+    ("bodycompositionanalysis", (0.221, 0.132)),
+    ("inbodyscore", (0.730, 0.157)),
+    ("targetweight", (0.720, 0.239)),
+    ("obesityanalysis", (0.138, 0.368)),
+    ("researchparameters", (0.784, 0.585)),
+    ("ecwratioanalysis", (0.114, 0.700)),
+    ("impedance", (0.749, 0.842)),
+]
 
 
 def first_float(text: str):
@@ -47,9 +61,86 @@ def parse_inbody570(image_path: str) -> dict:
             "conf": float(conf),
         })
 
-    for b in boxes:
-        b["nx"] = b["x"] / max_x
-        b["ny"] = b["y"] / max_y
+    origin_y = 0.0
+    top_cands = [
+        b["y"] for b in boxes
+        if any(k in b["norm"] for k in ("inbody570", "testdate", "bodycompositionanalysis"))
+    ]
+    if top_cands:
+        anchor_top = min(top_cands)
+        span_est = max(1.0, max_y - anchor_top)
+        sheet_top = max(0.0, anchor_top - 0.09 * span_est)
+        sheet_boxes = [b for b in boxes if b["y"] >= sheet_top]
+        if len(sheet_boxes) >= 20:
+            boxes = sheet_boxes
+            origin_y = sheet_top
+
+    # Compute 4+ anchor homography into canonical [0..1, 0..1] sheet space;
+    # fall back to sheet_top bounding-box normalization if < 4 anchors match.
+    src_pts = []
+    dst_pts = []
+    for key, dst_xy in CANONICAL_ANCHORS:
+        cands = [b for b in boxes if key in b["norm"]]
+        if cands:
+            cands.sort(key=lambda b: b["y"])
+            src_pts.append([cands[0]["x"], cands[0]["y"]])
+            dst_pts.append([dst_xy[0], dst_xy[1]])
+
+    homography_ok = False
+    if len(src_pts) >= 4:
+        src_arr = np.array(src_pts, dtype=np.float32).reshape(-1, 1, 2)
+        dst_arr = np.array(dst_pts, dtype=np.float32).reshape(-1, 1, 2)
+        H, _ = cv2.findHomography(src_arr, dst_arr, cv2.RANSAC, 0.05)
+        if H is not None:
+            all_pts = np.array([[b["x"], b["y"]] for b in boxes], dtype=np.float32).reshape(-1, 1, 2)
+            rectified = cv2.perspectiveTransform(all_pts, H).reshape(-1, 2)
+            for b, (nx, ny) in zip(boxes, rectified):
+                b["nx"] = float(nx)
+                b["ny"] = float(ny)
+            boxes = [b for b in boxes if -0.05 <= b["nx"] <= 1.08 and -0.05 <= b["ny"] <= 1.08]
+            homography_ok = True
+
+    if not homography_ok:
+        min_x = min(b["x"] for b in boxes)
+        max_x = max(b["x"] for b in boxes)
+        max_y = max(b["y"] for b in boxes)
+        span_x = max(1.0, max_x - min_x)
+        span_y = max(1.0, max_y - origin_y)
+        for b in boxes:
+            b["nx"] = (b["x"] - min_x) / span_x
+            b["ny"] = (b["y"] - origin_y) / span_y
+
+    # Merge split decimal tokens on the same row (e.g. "3." + "57" -> "3.57").
+    merged_boxes = []
+    skip_idx = set()
+    for i, b in enumerate(boxes):
+        if i in skip_idx:
+            continue
+        if re.fullmatch(r"\d+\.", b["text"]):
+            best_j = None
+            best_dx = 0.04
+            for j, b2 in enumerate(boxes):
+                if j == i or j in skip_idx:
+                    continue
+                dx = b2["nx"] - b["nx"]
+                dy = abs(b2["ny"] - b["ny"])
+                if 0.0 < dx < best_dx and dy <= 0.012 and re.fullmatch(r"\d+", b2["text"]):
+                    best_dx = dx
+                    best_j = j
+            if best_j is not None:
+                b2 = boxes[best_j]
+                skip_idx.add(best_j)
+                combined = b["text"] + b2["text"]
+                merged_boxes.append({
+                    **b,
+                    "nx": (b["nx"] + b2["nx"]) / 2.0,
+                    "ny": (b["ny"] + b2["ny"]) / 2.0,
+                    "text": combined,
+                    "norm": norm(combined),
+                })
+                continue
+        merged_boxes.append(b)
+    boxes = merged_boxes
 
     def find_anchor(keyword: str, min_nx=0.0, max_nx=1.0, min_ny=0.0, max_ny=1.0):
         k = norm(keyword)
@@ -111,11 +202,11 @@ def parse_inbody570(image_path: str) -> dict:
     test_date = None
     date_re = re.compile(r"(\d{2})\s*[./-]\s*(\d{2})\s*[./-]\s*(\d{4})(?:\s+(\d{1,2})\s*[:.]\s*(\d{2}))?")
     dt_candidates = []
-    dt_text = nearest_below_text(find_anchor("testdate", 0.35, 0.75, 0.04, 0.16), dx_tol=0.16)
+    dt_text = nearest_below_text(find_anchor("testdate", 0.30, 0.78, 0.00, 0.22), dx_tol=0.18)
     if dt_text:
         dt_candidates.append(dt_text)
     for b in boxes:
-        if 0.05 <= b["ny"] <= 0.16 and 0.35 <= b["nx"] <= 0.78:
+        if 0.00 <= b["ny"] <= 0.22 and 0.30 <= b["nx"] <= 0.80:
             dt_candidates.append(b["text"])
     for cand in dt_candidates:
         m = date_re.search(cand)
@@ -141,14 +232,21 @@ def parse_inbody570(image_path: str) -> dict:
     weight_kg = nearest_below_num(find_anchor("weight", 0.48, 0.68, 0.12, 0.20), min_val=30, max_val=200)
 
     # 3. Clean right-column Research Parameters (no rulers!)
-    icw_l = nearest_num_right(find_anchor("intracellularwater", 0.55, 0.85, 0.58, 0.74), dx_max=0.25, min_val=10, max_val=60, decimal_only=True)
-    ecw_l = nearest_num_right(find_anchor("extracellularwater", 0.55, 0.85, 0.60, 0.76), dx_max=0.25, min_val=5, max_val=35, decimal_only=True)
-    smm_kg = nearest_num_right(find_anchor("skeletalmusclemass", 0.55, 0.85, 0.62, 0.76), dx_max=0.25, min_val=15, max_val=80, decimal_only=True)
-    bmr_kcal = nearest_num_right(find_anchor("basalmetabolicrate", 0.55, 0.85, 0.64, 0.78), dx_max=0.25, min_val=900, max_val=3500)
-    whr = nearest_num_right(find_anchor("waisthipratio", 0.55, 0.85, 0.66, 0.80), dx_max=0.25, min_val=0.5, max_val=1.3, decimal_only=True)
-    visceral_fat = nearest_num_right(find_anchor("visceralfatlevel", 0.55, 0.85, 0.68, 0.82), dx_max=0.25, min_val=1, max_val=30)
-    smi = nearest_num_right(find_anchor("smi", 0.55, 0.80, 0.76, 0.88), dx_max=0.25, min_val=4.0, max_val=15.0, decimal_only=True)
-    rec_kcal = nearest_num_right(find_anchor("recommended", 0.55, 0.85, 0.78, 0.90), dx_max=0.25, min_val=1200, max_val=5000)
+    icw_l = nearest_num_right(find_anchor("intracellularwater", 0.55, 0.85, 0.58, 0.74), dx_max=0.25, dy_tol=0.014, min_val=10, max_val=60, decimal_only=True)
+    ecw_l = nearest_num_right(find_anchor("extracellularwater", 0.55, 0.85, 0.60, 0.76), dx_max=0.25, dy_tol=0.014, min_val=5, max_val=35, decimal_only=True)
+    smm_kg = nearest_num_right(find_anchor("skeletalmusclemass", 0.55, 0.85, 0.62, 0.76), dx_max=0.25, dy_tol=0.014, min_val=15, max_val=80, decimal_only=True)
+    bmr_kcal = nearest_num_right(find_anchor("basalmetabolicrate", 0.55, 0.85, 0.64, 0.78), dx_max=0.25, dy_tol=0.014, min_val=900, max_val=3500)
+    whr = nearest_num_right(find_anchor("waisthipratio", 0.55, 0.85, 0.66, 0.80), dx_max=0.25, dy_tol=0.014, min_val=0.5, max_val=1.3, decimal_only=True)
+    visceral_fat = nearest_num_right(find_anchor("visceralfatlevel", 0.55, 0.85, 0.68, 0.82), dx_max=0.25, dy_tol=0.014, min_val=1, max_val=30)
+    smi = nearest_num_right(find_anchor("smi", 0.55, 0.80, 0.76, 0.88), dx_max=0.25, dy_tol=0.014, min_val=4.0, max_val=15.0, decimal_only=True)
+    rec_anchor = find_anchor("recommended", 0.55, 0.90, 0.78, 0.90)
+    rec_kcal = None
+    if rec_anchor:
+        v_inline = first_float(rec_anchor["text"])
+        if v_inline is not None and 1200 <= v_inline <= 5000:
+            rec_kcal = v_inline
+    if rec_kcal is None:
+        rec_kcal = nearest_num_right(rec_anchor, dx_max=0.25, min_val=1200, max_val=5000)
 
     # 4. Obesity Analysis (filter out ruler ticks)
     bmi_rulers = {10.0, 15.0, 18.5, 22.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0}
@@ -157,17 +255,29 @@ def parse_inbody570(image_path: str) -> dict:
     pbf_pct = nearest_num_right(find_anchor("pbf", 0.0, 0.18, 0.42, 0.52), dx_max=0.55, dy_tol=0.028, min_val=3, max_val=60, decimal_only=True, exclude_vals=pbf_rulers)
 
     # Fallbacks from exact physiological identities if ruler overlapped
-    if bmi is None and weight_kg and height_cm:
-        bmi = round(weight_kg / ((height_cm / 100.0) ** 2), 1)
-    if pbf_pct is None and bfm_kg and weight_kg:
-        pbf_pct = round((bfm_kg / weight_kg) * 100.0, 1)
+    if tbw_l is None and icw_l and ecw_l:
+        tbw_l = round(icw_l + ecw_l, 1)
+    if weight_kg is None and ffm_kg and bfm_kg:
+        weight_kg = round(ffm_kg + bfm_kg, 1)
+    if ffm_kg is None and weight_kg and bfm_kg:
+        ffm_kg = round(weight_kg - bfm_kg, 1)
+    if bfm_kg is None and weight_kg and ffm_kg:
+        bfm_kg = round(weight_kg - ffm_kg, 1)
+    if weight_kg and height_cm:
+        calc_bmi = round(weight_kg / ((height_cm / 100.0) ** 2), 1)
+        if bmi is None or abs(bmi - calc_bmi) > 0.5:
+            bmi = calc_bmi
+    if bfm_kg and weight_kg:
+        calc_pbf = round((bfm_kg / weight_kg) * 100.0, 1)
+        if pbf_pct is None or abs(pbf_pct - calc_pbf) > 0.5:
+            pbf_pct = calc_pbf
 
     # 5. Segmental Lean Analysis (require decimals to skip integer ruler ticks)
-    ra_anchor = find_anchor("rightarm", 0.0, 0.18, 0.50, 0.62)
-    la_anchor = find_anchor("leftarm", 0.0, 0.18, 0.54, 0.66)
+    ra_anchor = find_anchor("rightarm", 0.0, 0.18, 0.49, 0.62)
+    la_anchor = find_anchor("leftarm", 0.0, 0.18, 0.53, 0.66)
     tr_anchor = find_anchor("trunk", 0.0, 0.18, 0.55, 0.72)
-    rl_anchor = find_anchor("rightleg", 0.0, 0.18, 0.62, 0.74)
-    ll_anchor = find_anchor("leftleg", 0.0, 0.18, 0.66, 0.78)
+    rl_anchor = find_anchor("rightleg", 0.0, 0.18, 0.60, 0.74)
+    ll_anchor = find_anchor("leftleg", 0.0, 0.18, 0.63, 0.78)
     if tr_anchor is None and la_anchor and rl_anchor:
         tr_anchor = {"nx": la_anchor["nx"], "ny": (la_anchor["ny"] + rl_anchor["ny"]) / 2.0}
     ra_kg = nearest_num_right(ra_anchor, dx_max=0.60, dy_tol=0.025, min_val=1, max_val=12, decimal_only=True)
@@ -176,9 +286,21 @@ def parse_inbody570(image_path: str) -> dict:
     rl_kg = nearest_num_right(rl_anchor, dx_max=0.60, dy_tol=0.025, min_val=3, max_val=22, decimal_only=True)
     ll_kg = nearest_num_right(ll_anchor, dx_max=0.60, dy_tol=0.025, min_val=3, max_val=22, decimal_only=True)
 
-    # 6. ECW Ratio (direct or ECW / TBW identity)
+    # 6. ECW Ratio (direct, bar-merged token like '10.359', or ECW / TBW identity)
     ecw_rulers = {0.320, 0.340, 0.360, 0.380, 0.390, 0.400, 0.410, 0.420, 0.430, 0.440, 0.450}
-    ecw_ratio = nearest_num_right(find_anchor("ecwratio", 0.0, 0.22, 0.72, 0.82), dx_max=0.45, dy_tol=0.030, min_val=0.31, max_val=0.45, decimal_only=True, exclude_vals=ecw_rulers)
+    ecw_anchor = find_anchor("ecwratio", 0.0, 0.25, 0.68, 0.85)
+    ecw_ratio = nearest_num_right(ecw_anchor, dx_max=0.45, dy_tol=0.035, min_val=0.31, max_val=0.45, decimal_only=True, exclude_vals=ecw_rulers)
+    if ecw_ratio is None and ecw_anchor:
+        for b in boxes:
+            dx = b["nx"] - ecw_anchor["nx"]
+            dy = abs(b["ny"] - ecw_anchor["ny"])
+            if 0.02 <= dx <= 0.45 and dy <= 0.035:
+                m = re.search(r"0\.[34]\d{2}", b["text"].replace(",", "."))
+                if m:
+                    v = float(m.group(0))
+                    if v not in ecw_rulers:
+                        ecw_ratio = v
+                        break
     if ecw_ratio is None and ecw_l and tbw_l:
         ecw_ratio = round(ecw_l / tbw_l, 3)
 
@@ -192,6 +314,23 @@ def parse_inbody570(image_path: str) -> dict:
                 if m:
                     inbody_score = int(m.group(1))
                     break
+        if inbody_score is None:
+            img = cv2.imread(image_path)
+            if img is not None:
+                ih, iw = img.shape[:2]
+                sx, sy = score_anchor["x"], score_anchor["y"]
+                x1, x2 = max(0, int(sx - 0.02 * iw)), min(iw, int(sx + 0.26 * iw))
+                y1, y2 = max(0, int(sy + 0.002 * ih)), min(ih, int(sy + 0.055 * ih))
+                if x2 > x1 and y2 > y1:
+                    roi = cv2.resize(img[y1:y2, x1:x2], None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                    roi_raw, _ = ocr(roi)
+                    for _, rtxt, _ in (roi_raw or []):
+                        m = re.search(r"(\d{2,3})\s*/", rtxt)
+                        if m:
+                            val = int(m.group(1))
+                            if 30 <= val <= 120:
+                                inbody_score = val
+                                break
 
     target_weight_kg = nearest_num_right(find_anchor("targetweight", 0.55, 0.85, 0.20, 0.35), dx_max=0.30, min_val=30, max_val=150, decimal_only=True)
     weight_control_kg = nearest_num_right(find_anchor("weightcontrol", 0.55, 0.85, 0.22, 0.36), dx_max=0.30, min_val=-50, max_val=50, decimal_only=True)
@@ -229,11 +368,11 @@ def parse_inbody570(image_path: str) -> dict:
         pct_cands.sort()
         return (kg_cands[0][1] if kg_cands else None), (pct_cands[0][1] if pct_cands else None)
 
-    sf_ra_kg, sf_ra_pct = parse_seg_fat_row("rightarm", 0.44, 0.56)
-    sf_la_kg, sf_la_pct = parse_seg_fat_row("leftarm", 0.46, 0.58)
-    sf_tr_kg, sf_tr_pct = parse_seg_fat_row("trunk", 0.48, 0.60)
-    sf_rl_kg, sf_rl_pct = parse_seg_fat_row("rightleg", 0.50, 0.62)
-    sf_ll_kg, sf_ll_pct = parse_seg_fat_row("leftleg", 0.52, 0.64)
+    sf_ra_kg, sf_ra_pct = parse_seg_fat_row("rightar", 0.43, 0.56)
+    sf_la_kg, sf_la_pct = parse_seg_fat_row("leftar", 0.45, 0.58)
+    sf_tr_kg, sf_tr_pct = parse_seg_fat_row("trunk", 0.47, 0.60)
+    sf_rl_kg, sf_rl_pct = parse_seg_fat_row("rightleg", 0.49, 0.62)
+    sf_ll_kg, sf_ll_pct = parse_seg_fat_row("leftleg", 0.50, 0.64)
 
     # 8. Mathematical cross-checks
     checks = {}
