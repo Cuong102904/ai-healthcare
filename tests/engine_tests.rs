@@ -576,6 +576,9 @@ fn sleep_regularity_handles_midnight_wraparound_and_sd() {
         sleep_regularity: None,
         sleep_score: None,
         sleep_is_override: false,
+        sleep_nap_minutes: 0.0,
+        sleep_nap_start: None,
+        sleep_nap_end: None,
         spo2_avg: None,
         spo2_min: None,
         stress_avg: None,
@@ -935,6 +938,9 @@ fn mock_daily_summary(
             continuity_pts: 20,
         }),
         sleep_is_override: false,
+        sleep_nap_minutes: 0.0,
+        sleep_nap_start: None,
+        sleep_nap_end: None,
         spo2_avg: Some(98.0),
         spo2_min: Some(95.0),
         stress_avg: Some(30.0),
@@ -1168,12 +1174,16 @@ fn sleep_override_recomputes_duration_and_score() {
         bedtime_ts,
         wakeup_ts,
         awake_minutes: 0.0,
+        nap_minutes: 30.0,
+        nap_start_ts: None,
+        nap_end_ts: None,
         notes: "Watch battery died".to_string(),
     };
     assert!(ov.validate().is_ok());
 
     apply_sleep_overrides(&mut summaries, &[ov]);
     assert!((summaries[0].sleep_minutes - 480.0).abs() < 1e-6);
+    assert!((summaries[0].sleep_nap_minutes - 30.0).abs() < 1e-6);
     assert!(summaries[0].sleep_is_override);
     let after_score = summaries[0]
         .sleep_score
@@ -1181,4 +1191,67 @@ fn sleep_override_recomputes_duration_and_score() {
         .map(|s| s.total)
         .unwrap_or(0);
     assert!(after_score > before_score);
+}
+
+#[test]
+fn manual_nap_does_not_inflate_nocturnal_sleep_score() {
+    use ai_healthcare::domain::types::SleepOverride;
+    use ai_healthcare::engine::{NAP_DEBT_CREDIT_FACTOR, apply_sleep_overrides};
+
+    let records = vec![RawRecord {
+        id: "mi:sleep:nap_test".to_string(),
+        record_type: "mi_sleep".to_string(),
+        start_time: "2026-12-26T22:00:00Z".to_string(),
+        end_time: None,
+        app_origin: "xiaomi_cloud:band".to_string(),
+        payload_json: r#"{"duration":360,"sleep_deep_duration":80,"sleep_light_duration":200,"sleep_rem_duration":80}"#.to_string(),
+    }];
+    let profile = UserProfile::default();
+    let today = LocalDate::parse("2026-12-27").unwrap_or_else(|_| LocalDate::today_vietnam());
+    let mut s_no_nap = recompute_all_days(&records, &profile, today);
+    let mut s_with_nap = s_no_nap.clone();
+
+    let bedtime_ts = Utc
+        .with_ymd_and_hms(2026, 12, 26, 16, 30, 0)
+        .single()
+        .map(|dt| dt.timestamp())
+        .unwrap_or(0);
+    let wakeup_ts = bedtime_ts + 360 * 60;
+
+    let date = s_no_nap[0].date.clone();
+    apply_sleep_overrides(
+        &mut s_no_nap,
+        &[SleepOverride {
+            date: date.clone(),
+            bedtime_ts,
+            wakeup_ts,
+            awake_minutes: 0.0,
+            nap_minutes: 0.0,
+            nap_start_ts: None,
+            nap_end_ts: None,
+            notes: String::new(),
+        }],
+    );
+    apply_sleep_overrides(
+        &mut s_with_nap,
+        &[SleepOverride {
+            date,
+            bedtime_ts,
+            wakeup_ts,
+            awake_minutes: 0.0,
+            nap_minutes: 45.0,
+            nap_start_ts: Some(wakeup_ts + 6 * 3600),
+            nap_end_ts: Some(wakeup_ts + 6 * 3600 + 45 * 60),
+            notes: String::new(),
+        }],
+    );
+
+    assert!((s_no_nap[0].sleep_minutes - s_with_nap[0].sleep_minutes).abs() < 1e-6);
+    assert_eq!(
+        s_no_nap[0].sleep_score.as_ref().map(|s| s.total),
+        s_with_nap[0].sleep_score.as_ref().map(|s| s.total)
+    );
+    let effective_with_nap =
+        s_with_nap[0].sleep_minutes + NAP_DEBT_CREDIT_FACTOR * s_with_nap[0].sleep_nap_minutes;
+    assert!((effective_with_nap - 396.0).abs() < 1e-6);
 }

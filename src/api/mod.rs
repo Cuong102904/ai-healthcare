@@ -335,7 +335,9 @@ async fn get_dashboard(
     let sleep_hours_history: Vec<f64> = upto_selected
         .iter()
         .filter(|s| s.sleep_minutes > 0.0)
-        .map(|s| s.sleep_minutes / 60.0)
+        .map(|s| {
+            (s.sleep_minutes + crate::engine::NAP_DEBT_CREDIT_FACTOR * s.sleep_nap_minutes) / 60.0
+        })
         .collect();
     let daily_loads: Vec<f64> = upto_selected
         .iter()

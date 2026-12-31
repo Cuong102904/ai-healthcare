@@ -280,6 +280,12 @@ pub struct DailySummary {
     pub sleep_score: Option<SleepScoreBreakdown>,
     #[serde(default)]
     pub sleep_is_override: bool,
+    #[serde(default)]
+    pub sleep_nap_minutes: f64,
+    #[serde(default)]
+    pub sleep_nap_start: Option<i64>,
+    #[serde(default)]
+    pub sleep_nap_end: Option<i64>,
     pub spo2_avg: Option<f64>,
     pub spo2_min: Option<f64>,
     pub stress_avg: Option<f64>,
@@ -331,6 +337,12 @@ pub struct SleepOverride {
     #[serde(default)]
     pub awake_minutes: f64,
     #[serde(default)]
+    pub nap_minutes: f64,
+    #[serde(default)]
+    pub nap_start_ts: Option<i64>,
+    #[serde(default)]
+    pub nap_end_ts: Option<i64>,
+    #[serde(default)]
     pub notes: String,
 }
 
@@ -348,6 +360,24 @@ impl SleepOverride {
         }
         if !self.awake_minutes.is_finite() || !(0.0..=300.0).contains(&self.awake_minutes) {
             return Err("awake_minutes must be between 0 and 300".to_string());
+        }
+        if !self.nap_minutes.is_finite() || !(0.0..=180.0).contains(&self.nap_minutes) {
+            return Err("nap_minutes must be between 0 and 180".to_string());
+        }
+        match (self.nap_start_ts, self.nap_end_ts) {
+            (Some(ns), Some(ne)) => {
+                if ne <= ns {
+                    return Err("nap_end_ts must be after nap_start_ts".to_string());
+                }
+                let nap_span = (ne - ns) as f64 / 60.0;
+                if !(5.0..=180.0).contains(&nap_span) {
+                    return Err("nap span must be between 5 and 180 minutes".to_string());
+                }
+            }
+            (Some(_), None) | (None, Some(_)) => {
+                return Err("nap_start_ts and nap_end_ts must both be set".to_string());
+            }
+            (None, None) => {}
         }
         if self.notes.len() > 300 {
             return Err("notes must be 300 characters or fewer".to_string());

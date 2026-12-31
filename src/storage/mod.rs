@@ -189,9 +189,15 @@ impl Database {
                 bedtime_ts BIGINT NOT NULL,
                 wakeup_ts BIGINT NOT NULL,
                 awake_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                nap_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                nap_start_ts BIGINT,
+                nap_end_ts BIGINT,
                 notes TEXT NOT NULL DEFAULT '',
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )",
+            "ALTER TABLE sleep_overrides ADD COLUMN IF NOT EXISTS nap_minutes DOUBLE PRECISION NOT NULL DEFAULT 0.0",
+            "ALTER TABLE sleep_overrides ADD COLUMN IF NOT EXISTS nap_start_ts BIGINT",
+            "ALTER TABLE sleep_overrides ADD COLUMN IF NOT EXISTS nap_end_ts BIGINT",
         ] {
             sqlx::query(ddl).execute(&self.pool).await?;
         }
@@ -435,6 +441,9 @@ impl Database {
             "regularity": summary.sleep_regularity,
             "score": summary.sleep_score,
             "is_override": summary.sleep_is_override,
+            "nap_minutes": summary.sleep_nap_minutes,
+            "nap_start": summary.sleep_nap_start,
+            "nap_end": summary.sleep_nap_end,
         });
         let strength_detail = serde_json::json!({
             "muscular_load": summary.muscular_load,
@@ -602,6 +611,16 @@ impl Database {
                 .get("is_override")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
+            let sleep_nap_minutes = sleep_detail
+                .get("nap_minutes")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            let sleep_nap_start = sleep_detail
+                .get("nap_start")
+                .and_then(serde_json::Value::as_i64);
+            let sleep_nap_end = sleep_detail
+                .get("nap_end")
+                .and_then(serde_json::Value::as_i64);
 
             let strain_level_val = serde_json::from_str::<StrainLevel>(&strain_level)?;
             let strength_detail_json: String = r.get("strength_detail_json");
@@ -663,6 +682,9 @@ impl Database {
                 sleep_regularity,
                 sleep_score,
                 sleep_is_override,
+                sleep_nap_minutes,
+                sleep_nap_start,
+                sleep_nap_end,
                 spo2_avg: r.get("spo2_avg"),
                 spo2_min: r.get("spo2_min"),
                 stress_avg: r.get("stress_avg"),
@@ -688,12 +710,15 @@ impl Database {
 
     pub async fn upsert_sleep_override(&self, ov: &SleepOverride) -> Result<(), StorageError> {
         sqlx::query(
-            "INSERT INTO sleep_overrides (date, bedtime_ts, wakeup_ts, awake_minutes, notes, updated_at)
-             VALUES ($1::DATE, $2, $3, $4, $5, NOW())
+            "INSERT INTO sleep_overrides (date, bedtime_ts, wakeup_ts, awake_minutes, nap_minutes, nap_start_ts, nap_end_ts, notes, updated_at)
+             VALUES ($1::DATE, $2, $3, $4, $5, $6, $7, $8, NOW())
              ON CONFLICT (date) DO UPDATE SET
                 bedtime_ts = EXCLUDED.bedtime_ts,
                 wakeup_ts = EXCLUDED.wakeup_ts,
                 awake_minutes = EXCLUDED.awake_minutes,
+                nap_minutes = EXCLUDED.nap_minutes,
+                nap_start_ts = EXCLUDED.nap_start_ts,
+                nap_end_ts = EXCLUDED.nap_end_ts,
                 notes = EXCLUDED.notes,
                 updated_at = NOW()",
         )
@@ -701,6 +726,9 @@ impl Database {
         .bind(ov.bedtime_ts)
         .bind(ov.wakeup_ts)
         .bind(ov.awake_minutes)
+        .bind(ov.nap_minutes)
+        .bind(ov.nap_start_ts)
+        .bind(ov.nap_end_ts)
         .bind(&ov.notes)
         .execute(&self.pool)
         .await?;
@@ -717,7 +745,7 @@ impl Database {
 
     pub async fn list_sleep_overrides(&self) -> Result<Vec<SleepOverride>, StorageError> {
         let rows = sqlx::query(
-            "SELECT TO_CHAR(date, 'YYYY-MM-DD') AS date, bedtime_ts, wakeup_ts, awake_minutes, notes
+            "SELECT TO_CHAR(date, 'YYYY-MM-DD') AS date, bedtime_ts, wakeup_ts, awake_minutes, nap_minutes, nap_start_ts, nap_end_ts, notes
              FROM sleep_overrides ORDER BY date ASC",
         )
         .fetch_all(&self.pool)
@@ -730,6 +758,9 @@ impl Database {
                 bedtime_ts: r.get("bedtime_ts"),
                 wakeup_ts: r.get("wakeup_ts"),
                 awake_minutes: r.get("awake_minutes"),
+                nap_minutes: r.get("nap_minutes"),
+                nap_start_ts: r.get("nap_start_ts"),
+                nap_end_ts: r.get("nap_end_ts"),
                 notes: r.get("notes"),
             })
             .collect())
